@@ -41,3 +41,5 @@ provider "grafana" {
   url  = var.grafana_url
   auth = local.secrets["grafana_service_account_token"]
 }
+
+# Atlantis v0.50.0 functional test (platform-infrastructure#1828). Comment only; PR closed unmerged.

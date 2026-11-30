@@ -99,3 +99,5 @@ variable "thundermail_stage_metrics_iam_granted" {
   type        = bool
   default     = false
 }
+
+# Atlantis v0.50.0 lock test (platform-infrastructure#1828). Comment only; PR closed unmerged.

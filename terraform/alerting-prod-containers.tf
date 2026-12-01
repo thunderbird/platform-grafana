@@ -42,7 +42,7 @@ locals {
     }
     KubeStateMetricsMissingProd = {
       severity = "warning"
-      expr     = "(${join(" or ", [for c in local.prod_container_clusters : "label_set(sum(up{cluster=\"${c}\",job=\"kube-state-metrics\"}) or vector(0), \"cluster\", \"${c}\")"])}) < 1"
+      expr     = "(${join(" or ", [for c in local.prod_container_clusters : "label_set(sum(up{cluster=\"${c}\",job=\"kube-state-metrics\"}) or vector(0), \"cluster\", \"${c}\")"])}) < bool 1"
       for      = "10m"
       no_data  = "OK"
       summary  = "kube-state-metrics on {{ $labels.cluster }} has not been scraped for 10 minutes"

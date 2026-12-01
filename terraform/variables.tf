@@ -116,3 +116,9 @@ variable "accounts_stage_slack_channel" {
     error_message = "Set accounts_stage_slack_channel when accounts_stage_slack_enabled is true."
   }
 }
+
+variable "accounts_celery_alerts_enabled" {
+  description = "Unpauses the accounts-prod-celery rules in alerting-accounts-prod.tf. Leave false until the tb-prod Accounts image that logs [celery-queue-wait] and [celery-queue-depth] (https://github.com/thunderbird/thunderbird-accounts/pull/1530) is deployed and its baseline waits are known, and set it back to false before rolling that image back. While false the rules exist but are not evaluated."
+  type        = bool
+  default     = false
+}

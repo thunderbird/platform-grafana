@@ -97,6 +97,40 @@ resource "grafana_notification_policy" "root" {
 
   policy {
     contact_point = grafana_contact_point.pagerduty_platform_infra.name
+    group_by      = ["alertname", "cluster", "namespace", "container"]
+    continue      = false
+
+    matcher {
+      label = "alertname"
+      match = "=~"
+      value = "KubeContainerOOMKilledProd|KubeContainerCrashLoopingProd"
+    }
+    matcher {
+      label = "severity"
+      match = "="
+      value = "page"
+    }
+  }
+
+  policy {
+    contact_point = grafana_contact_point.pagerduty_platform_infra_low.name
+    group_by      = ["alertname", "cluster", "namespace", "container"]
+    continue      = false
+
+    matcher {
+      label = "alertname"
+      match = "="
+      value = "KubeContainerMemoryNearLimitProd"
+    }
+    matcher {
+      label = "severity"
+      match = "="
+      value = "warning"
+    }
+  }
+
+  policy {
+    contact_point = grafana_contact_point.pagerduty_platform_infra.name
     group_by      = ["alertname"]
     continue      = false
 

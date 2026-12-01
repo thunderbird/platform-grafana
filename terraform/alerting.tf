@@ -97,7 +97,7 @@ resource "grafana_notification_policy" "root" {
 
   policy {
     contact_point = grafana_contact_point.pagerduty_platform_infra_low.name
-    group_by      = ["alertname", "cluster", "namespace", "container"]
+    group_by      = ["alertname", "cluster", "namespace", "workload", "container"]
     continue      = false
 
     matcher {
@@ -108,7 +108,7 @@ resource "grafana_notification_policy" "root" {
 
     policy {
       contact_point = grafana_contact_point.pagerduty_platform_infra.name
-      group_by      = ["alertname", "cluster", "namespace", "container"]
+      group_by      = ["alertname", "cluster", "namespace", "workload", "container"]
       continue      = false
 
       matcher {

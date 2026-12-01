@@ -6,17 +6,19 @@ locals {
   prod_container_by       = "max by (cluster, namespace, pod, container)"
   prod_container_restarts = "${local.prod_container_by} (kube_pod_container_status_restarts_total{${local.prod_container_selector}})"
   prod_container_oom_last = "(${local.prod_container_by} (kube_pod_container_status_last_terminated_reason{${local.prod_container_selector},reason=\"OOMKilled\"}) == 1)"
+  prod_container_workload = "max by (cluster, namespace, pod, workload) (label_replace(kube_pod_owner{${local.prod_container_selector},owner_kind=\"ReplicaSet\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[a-z0-9]+\") or label_replace(kube_pod_owner{${local.prod_container_selector},owner_kind!=\"ReplicaSet\",owner_is_controller!=\"false\"}, \"workload\", \"$1\", \"owner_name\", \"(.*)\"))"
+  prod_container_join     = "* on (cluster, namespace, pod) group_left (workload) ${local.prod_container_workload}"
   prod_container_backoff  = "${local.prod_container_by} (max_over_time(kube_pod_container_status_waiting_reason{${local.prod_container_selector},reason=\"CrashLoopBackOff\"}[10m]))"
 
-  prod_container_where       = "Pod {{ $labels.pod }} (container {{ $labels.container }}, namespace {{ $labels.namespace }}, cluster {{ $labels.cluster }})"
-  prod_container_where_short = "{{ $labels.container }} in {{ $labels.namespace }} on {{ $labels.cluster }}"
+  prod_container_where       = "Pod {{ $labels.pod }} (container {{ $labels.container }}, workload {{ $labels.workload }}, namespace {{ $labels.namespace }}, cluster {{ $labels.cluster }})"
+  prod_container_where_short = "{{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.workload }} on {{ $labels.cluster }}"
   prod_container_kubectl     = "On {{ $labels.cluster }}: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous, and kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}."
   prod_container_dashboard   = "${var.grafana_url}/d/k8s-pod-container-resources?var-cluster={{ $labels.cluster }}&var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}&from=now-6h&to=now"
 
   prod_container_rules = {
     KubeContainerOOMKilledProd = {
       severity = "page"
-      expr     = "(increase((${local.prod_container_restarts})[1h:1m]) > 0) and ${local.prod_container_oom_last}"
+      expr     = "((increase((${local.prod_container_restarts})[1h:1m]) > 0) and ${local.prod_container_oom_last}) ${local.prod_container_join}"
       for      = "1m"
       no_data  = "OK"
       summary  = "${local.prod_container_where_short} was OOMKilled"
@@ -24,7 +26,7 @@ locals {
     }
     KubeContainerCrashLoopingProd = {
       severity = "page"
-      expr     = "(((increase((${local.prod_container_restarts})[30m:1m]) > 2) and (increase((${local.prod_container_restarts})[10m:1m]) > 0)) or ${local.prod_container_backoff}) unless ${local.prod_container_oom_last}"
+      expr     = "((((increase((${local.prod_container_restarts})[30m:1m]) > 2) and (increase((${local.prod_container_restarts})[10m:1m]) > 0)) or ${local.prod_container_backoff}) unless ${local.prod_container_oom_last}) ${local.prod_container_join}"
       for      = "16m"
       no_data  = "OK"
       summary  = "${local.prod_container_where_short} is crash looping"
@@ -32,7 +34,7 @@ locals {
     }
     KubeContainerMemoryNearLimitProd = {
       severity = "warning"
-      expr     = "(${local.prod_container_by} (container_memory_working_set_bytes{${local.prod_container_selector},container!=\"\",container!=\"POD\"}) / ${local.prod_container_by} (kube_pod_container_resource_limits{${local.prod_container_selector},resource=\"memory\"})) > 0.9"
+      expr     = "((${local.prod_container_by} (container_memory_working_set_bytes{${local.prod_container_selector},container!=\"\",container!=\"POD\"}) / ${local.prod_container_by} (kube_pod_container_resource_limits{${local.prod_container_selector},resource=\"memory\"})) > 0.9) ${local.prod_container_join}"
       for      = "10m"
       no_data  = "OK"
       summary  = "${local.prod_container_where_short} is above 90% of its memory limit"

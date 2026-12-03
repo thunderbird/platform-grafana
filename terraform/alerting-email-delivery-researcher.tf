@@ -7,7 +7,7 @@ resource "grafana_rule_group" "email_delivery_researcher" {
   rule {
     name           = "EmailDeliveryResearcherDown"
     condition      = "C"
-    for            = "5m"
+    for            = "7m"
     no_data_state  = "OK"
     exec_err_state = "Error"
     labels = {
@@ -17,7 +17,7 @@ resource "grafana_rule_group" "email_delivery_researcher" {
     }
     annotations = {
       summary     = "email-delivery-researcher app or tunnel is mostly unavailable"
-      description = "Deployment {{ $labels.deployment }} in namespace email-delivery-researcher on mzla-eks-workloads01 has had an available replica less than half of the last 10 minutes, for 5 minutes. If it is email-delivery-researcher, support agents get an error at https://email-delivery-researcher.pi.thunderbird.net; if it is email-delivery-researcher-tunnel, cloudflared is down and the host does not reach the app. A cloudflared that runs but has lost its Cloudflare connection does not fire this. Check kubectl -n email-delivery-researcher get pods,events and the email-delivery-researcher ArgoCD app. This rule only warns; ArgoCDApplicationDegraded can still page for the same app. Owner: platform (aatchison)."
+      description = "Deployment {{ $labels.deployment }} in namespace email-delivery-researcher on mzla-eks-workloads01 had no available replica for more than half of the last 10 minutes, for 7 minutes. If it is email-delivery-researcher, support agents get an error at https://email-delivery-researcher.pi.thunderbird.net; if it is email-delivery-researcher-tunnel, cloudflared is down and the host does not reach the app. A cloudflared that runs but has lost its Cloudflare connection does not fire this. Check kubectl -n email-delivery-researcher get pods,events and the email-delivery-researcher ArgoCD app. This rule only warns; ArgoCDApplicationDegraded can still page for the same app. Owner: platform (aatchison)."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/blob/main/docs/support-backend-services.md"
     }
 
@@ -31,7 +31,7 @@ resource "grafana_rule_group" "email_delivery_researcher" {
       model = jsonencode({
         refId      = "A"
         datasource = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr       = "count by (deployment) ((kube_deployment_spec_replicas{cluster=\"mzla-eks-workloads01\", namespace=\"email-delivery-researcher\", job=\"kube-state-metrics\", source=\"\"} > 0) unless on (deployment) (avg_over_time(kube_deployment_status_replicas_available{cluster=\"mzla-eks-workloads01\", namespace=\"email-delivery-researcher\", job=\"kube-state-metrics\", source=\"\"}[10m]) >= 0.5))"
+        expr       = "count by (deployment) ((kube_deployment_spec_replicas{cluster=\"mzla-eks-workloads01\", namespace=\"email-delivery-researcher\", job=\"kube-state-metrics\", source=\"\"} > 0) unless on (deployment) (avg_over_time((kube_deployment_status_replicas_available{cluster=\"mzla-eks-workloads01\", namespace=\"email-delivery-researcher\", job=\"kube-state-metrics\", source=\"\"} > bool 0)[10m:1m]) >= 0.5))"
         instant    = true
 
         intervalMs    = 1000

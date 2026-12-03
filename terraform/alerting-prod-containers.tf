@@ -44,7 +44,7 @@ locals {
       severity = "warning"
       expr     = "(${join(" or ", [for c in local.prod_container_clusters : "label_set(sum(up{cluster=\"${c}\",job=\"kube-state-metrics\"}) or vector(0), \"cluster\", \"${c}\")"])}) < bool 1"
       for      = "10m"
-      no_data  = "OK"
+      no_data  = "Alerting"
       summary  = "kube-state-metrics on {{ $labels.cluster }} has not been scraped for 10 minutes"
       detail   = "No kube-state-metrics target on {{ $labels.cluster }} has been up for 10 minutes, so KubeContainerOOMKilledProd, KubeContainerCrashLoopingProd and KubeContainerMemoryNearLimitProd cannot fire for that cluster. Either kube-state-metrics is down or the cluster's vmagent is not remote-writing. Warning only: low-urgency PagerDuty, posted to Slack."
     }
@@ -119,11 +119,7 @@ resource "grafana_rule_group" "prod_containers" {
           expression = "B"
           datasource = { type = "__expr__", uid = "__expr__" }
           conditions = [{
-            type      = "query"
             evaluator = { type = "gt", params = [0] }
-            operator  = { type = "and" }
-            query     = { params = ["C"] }
-            reducer   = { type = "last", params = [] }
           }]
         })
       }

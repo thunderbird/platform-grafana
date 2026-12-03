@@ -16,7 +16,7 @@ resource "grafana_rule_group" "email_delivery_researcher" {
       service  = "email-delivery-researcher"
     }
     annotations = {
-      summary     = "email-delivery-researcher: {{ $labels.deployment }} is mostly unavailable"
+      summary     = "email-delivery-researcher app or tunnel is mostly unavailable"
       description = "Deployment {{ $labels.deployment }} in namespace email-delivery-researcher on mzla-eks-workloads01 has had an available replica less than half of the last 10 minutes, for 5 minutes. If it is email-delivery-researcher, support agents get an error at https://email-delivery-researcher.pi.thunderbird.net; if it is email-delivery-researcher-tunnel, cloudflared is down and the host does not reach the app. A cloudflared that runs but has lost its Cloudflare connection does not fire this. Check kubectl -n email-delivery-researcher get pods,events and the email-delivery-researcher ArgoCD app. This rule only warns; ArgoCDApplicationDegraded can still page for the same app. Owner: platform (aatchison)."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/blob/main/docs/support-backend-services.md"
     }

@@ -95,6 +95,31 @@ resource "grafana_notification_policy" "root" {
     }
   }
 
+  # Must stay above the generic severity routes, or these alerts group by alertname only.
+  policy {
+    contact_point = grafana_contact_point.pagerduty_platform_infra_low.name
+    group_by      = ["alertname", "cluster", "namespace", "workload", "container"]
+    continue      = false
+
+    matcher {
+      label = "alert_group"
+      match = "="
+      value = local.prod_container_group
+    }
+
+    policy {
+      contact_point = grafana_contact_point.pagerduty_platform_infra.name
+      group_by      = ["alertname", "cluster", "namespace", "workload", "container"]
+      continue      = false
+
+      matcher {
+        label = "severity"
+        match = "=~"
+        value = "page|critical"
+      }
+    }
+  }
+
   policy {
     contact_point = grafana_contact_point.pagerduty_platform_infra.name
     group_by      = ["alertname"]

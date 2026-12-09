@@ -19,8 +19,9 @@ name: Greptile auto-approve
 # reaches the script through env, never through ${{ }} inside run.
 #
 # The App's private key lives only in the auto-approve environment, whose
-# deployment branch rule allows main alone. Both triggers run with ref main,
-# so they can read it; a workflow pushed on any other branch cannot.
+# deployment branch rule allows main alone. issue_comment runs with ref main,
+# and pull_request_target with the PR's base, so only PRs into main reach the
+# key; a workflow pushed on any other branch cannot.
 # GITHUB_TOKEN is read-only here and the repo does not let Actions approve
 # pull requests.
 
@@ -33,9 +34,41 @@ on:
 permissions: {}
 
 jobs:
+  # A PR retargeted away from main runs the new base's copy of this file with
+  # that ref, which cannot use the environment. This job needs no environment:
+  # it withdraws any auto-approval with GITHUB_TOKEN, because a PR into a
+  # branch without the main ruleset would otherwise be "approved" and
+  # "mergeable" for Atlantis on that approval alone.
+  dismiss-off-main:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.base.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Dismiss auto-approvals on a PR that does not target main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          MARKER='<!-- greptile-auto-approve -->'
+          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            | jq -r --arg m "$MARKER" '.[] | select(.user.type == "Bot" and .state == "APPROVED"
+                    and (.body | contains($m))) | .id' \
+            | while read -r id; do
+                gh api -X PUT "repos/$REPO/pulls/$PR/reviews/$id/dismissals" \
+                  -f event=DISMISS -f message="Auto-approval withdrawn: the PR no longer targets main." >/dev/null
+                echo "Dismissed auto-approval $id"
+              done
+
   evaluate:
     if: >-
       ((github.event_name == 'pull_request_target' &&
+       github.event.pull_request.base.ref == 'main' &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request &&

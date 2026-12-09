@@ -1005,7 +1005,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "(ELB 5xx + target 5xx) / requests as a percentage, per minute. FILL treats a minute with no 5xx datapoint as 0 so the line does not break. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
+      "description": "(ELB 5xx + target 5xx) / (requests + ELB 503) as a percentage, per minute. RequestCount leaves out requests the ALB rejects before choosing a target, such as 503 when no target is registered, so those are added back. FILL treats a minute with no datapoint as 0 so the line does not break. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1122,8 +1122,31 @@
             "type": "cloudwatch",
             "uid": "$${cw}"
           },
+          "dimensions": {
+            "LoadBalancer": "$origin_alb"
+          },
+          "expression": "",
+          "hide": true,
+          "id": "elb503",
+          "legendFormat": "elb 503",
+          "matchExact": true,
+          "metricEditorMode": 0,
+          "metricName": "HTTPCode_ELB_503_Count",
+          "metricQueryType": 0,
+          "namespace": "AWS/ApplicationELB",
+          "period": "60",
+          "queryMode": "Metrics",
+          "refId": "E",
+          "region": "eu-central-1",
+          "statistic": "Sum"
+        },
+        {
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "$${cw}"
+          },
           "dimensions": {},
-          "expression": "100 * (FILL(elb5xx, 0) + FILL(tgt5xx, 0)) / req",
+          "expression": "100 * (FILL(elb5xx, 0) + FILL(tgt5xx, 0)) / (FILL(req, 0) + FILL(elb503, 0))",
           "id": "",
           "legendFormat": "5xx rate",
           "matchExact": true,
@@ -1669,7 +1692,9 @@
         }
       ],
       "title": "Heartbeats (last 10m)",
-      "type": "stat"
+      "type": "stat",
+      "timeFrom": "10m",
+      "hideTimeOverride": false
     },
     {
       "datasource": {

@@ -8,7 +8,7 @@
 #
 #   one resolver fails a name, control OK, others resolve it -> PublicResolverFailsThundermailName
 #   every resolver fails a name (most controls OK)           -> ThundermailNameFailsOnAllPublicResolvers
-#   most controls fail, or no series                         -> PublicDnsProbesBlind
+#   fewer than 3 of 6 controls pass (failing or missing)     -> PublicDnsProbesBlind
 #   one resolver fails everything, control included          -> no alert (dashboard only)
 #
 # Routing: the service="thundermail-dns" route in alerting.tf sends every rule here to the
@@ -44,10 +44,13 @@ locals {
       detail  = "For 5 minutes every public resolver has failed the blackbox check {{ $labels.module }}, while most of them resolve the control name. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent external-dns or manual DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules pin mail.thundermail.com."
     }
     PublicDnsProbesBlind = {
-      expr    = "count(${local.public_dns_control} == 0) >= 3 or absent(${local.public_dns_control})"
+      # Counts healthy controls, so a failing control and a missing series both count against
+      # it: 5 of 6 series gone with one healthy still fires. Same threshold of 3 that
+      # ThundermailNameFailsOnAllPublicResolvers needs to say anything.
+      expr    = "3 - (count(${local.public_dns_control} == 1) or vector(0)) > 0"
       for     = "15m"
       summary = "Public resolver DNS checks are not working"
-      detail  = "For 15 minutes at least 3 of the 6 public resolvers have failed the control name example.com, or the public-dns series are missing, so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP 53 egress from the nodes through the NAT gateways."
+      detail  = "For 15 minutes fewer than 3 of the 6 public resolvers have answered the control name example.com (the rest failed it or have no series), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP 53 egress from the nodes through the NAT gateways."
     }
   }
 }

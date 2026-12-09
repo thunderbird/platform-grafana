@@ -19,14 +19,10 @@
 # write to the same tenant, but it always carries source="e2e-testing", so it cannot fake or
 # hide these series.
 #
-# Routing: the service="thundermail-dns" route in alerting.tf sends every rule here to the
-# low-urgency PagerDuty contact point (Slack #mzla-pages through the PagerDuty integration),
-# whatever the severity, so none of them can page. Support Slack is not wired: there is no
-# Support Slack contact point in this repo. When one exists, add a sibling route for it above
-# that one with continue = true and the same group_by.
-#
-# All rules are severity=warning and ship paused until the probe has read 1 everywhere for
-# a few days.
+# All rules are severity=warning: low-urgency PagerDuty -> Slack (#mzla-pages), no page, through
+# the generic severity=warning route in alerting.tf, like the other Thundermail rules. Labels
+# follow alerting-cloudflare-access.tf: cluster is where the probe runs, service is what it checks.
+# They ship paused until the probe has read 1 everywhere for a few days.
 #
 # Runbook: docs/observability.md "Public resolver DNS checks" in platform-infrastructure.
 
@@ -92,7 +88,7 @@ resource "grafana_rule_group" "public_dns" {
       labels = {
         severity = "warning"
         cluster  = "mzla-eks-shared01"
-        service  = "thundermail-dns"
+        service  = "thundermail"
       }
       annotations = {
         summary     = rule.value.summary

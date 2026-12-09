@@ -1,37 +1,45 @@
-# Accounts Celery workers and Flower on tb-dev, tb-stage and tb-prod (namespace accounts).
+# Accounts Celery workers and Flower on tb-dev, tb-stage and tb-prod, namespace accounts
+# (platform-infrastructure#1945).
 #
 # Flower's own /metrics is not scraped on these clusters, so these rules use kube-state-metrics
-# Deployment availability. Celery matches accounts-celery.* so a later split into per-queue
-# Deployments stays covered. Routing is by severity in alerting.tf: prod Celery pages; everything
-# else is warning (low-urgency PagerDuty -> Slack #mzla-pages, no page). Flower is only the
-# monitoring UI, so it never pages.
+# Deployment availability. Routing is by severity in alerting.tf: prod Celery pages, the rest are
+# warning (low-urgency PagerDuty -> Slack #mzla-pages).
+#
+# Before editing:
+#   - accounts-celery has no readiness probe, so a crash-looping pod counts as available for a few
+#     seconds after each restart. A plain `available == 0` would reset `for` on every restart, so the
+#     rules use the median over 10m: zero for most of the window. Recreate rollouts (1-2m at 0) stay
+#     below it.
+#   - accounts-celery.* also matches per-queue Deployments if Celery is split. Revisit the prod
+#     severity then: a telemetry-only worker going down should not page.
+#   - A missing series reads as OK. If kube-state-metrics stops reporting, these rules go quiet.
 
 locals {
   accounts_celery_envs = {
-    Dev   = { cluster = "mzla-eks-tb-dev01", env = "tb-dev", celery_severity = "warning", celery_for = "15m" }
-    Stage = { cluster = "mzla-eks-tb-stage01", env = "tb-stage", celery_severity = "warning", celery_for = "15m" }
-    Prod  = { cluster = "mzla-eks-tb-prod01", env = "tb-prod", celery_severity = "critical", celery_for = "5m" }
+    Dev   = { cluster = "mzla-eks-tb-dev01", env = "tb-dev", celery_severity = "warning", celery_for = "10m" }
+    Stage = { cluster = "mzla-eks-tb-stage01", env = "tb-stage", celery_severity = "warning", celery_for = "10m" }
+    Prod  = { cluster = "mzla-eks-tb-prod01", env = "tb-prod", celery_severity = "page", celery_for = "5m" }
   }
+
+  accounts_celery_triage = "Check `kubectl -n accounts get pods,events` and `kubectl -n accounts logs --previous` on the pods. If accounts-web is down too, look for a shared cause (nodes, database, broker) first."
 
   accounts_celery_rules = merge([
     for suffix, e in local.accounts_celery_envs : {
-      "AccountsCeleryUnavailable${suffix}" = {
+      "Accounts${suffix}CeleryUnavailable" = {
         cluster     = e.cluster
-        component   = "celery"
         deployments = "accounts-celery.*"
         severity    = e.celery_severity
         for         = e.celery_for
-        summary     = "accounts/{{ $labels.deployment }} on ${e.env} has 0 available replicas"
-        detail      = "Celery Deployment {{ $labels.deployment }} in namespace accounts on ${e.cluster} wants at least one replica but has had none available for ${e.celery_for}. Background tasks, including Paddle webhooks and mailbox activation, are not being processed. Check pod events and container logs; a deliberate scale to zero does not match."
+        summary     = "Accounts Celery on ${e.env} has a worker Deployment with no available replicas"
+        detail      = "Celery Deployment {{ $labels.deployment }} in namespace accounts on ${e.cluster} wants at least one replica but has had none available for most of the last 10 minutes. Tasks on its queues are not being processed; for accounts-celery that includes Paddle webhooks and mailbox activation. ${local.accounts_celery_triage} A deliberate scale to zero does not match."
       }
-      "AccountsFlowerUnavailable${suffix}" = {
+      "Accounts${suffix}FlowerUnavailable" = {
         cluster     = e.cluster
-        component   = "flower"
         deployments = "accounts-flower"
         severity    = "warning"
-        for         = "15m"
-        summary     = "accounts/accounts-flower on ${e.env} has 0 available replicas"
-        detail      = "The Flower Deployment in namespace accounts on ${e.cluster} wants at least one replica but has had none available for 15m. Celery itself is covered by AccountsCeleryUnavailable${suffix}; this only means the Flower UI is down. Check pod events and container logs."
+        for         = "10m"
+        summary     = "Accounts Flower on ${e.env} has no available replicas"
+        detail      = "The accounts-flower Deployment in namespace accounts on ${e.cluster} has had no available replicas for most of the last 10 minutes. Only the Flower UI is affected; Accounts${suffix}CeleryUnavailable covers the workers. ${local.accounts_celery_triage}"
       }
     }
   ]...)
@@ -52,10 +60,9 @@ resource "grafana_rule_group" "accounts_celery_flower" {
       no_data_state  = "OK"
       exec_err_state = "Error"
       labels = {
-        severity  = rule.value.severity
-        cluster   = rule.value.cluster
-        service   = "accounts"
-        component = rule.value.component
+        severity = rule.value.severity
+        cluster  = rule.value.cluster
+        service  = "accounts"
       }
       annotations = {
         summary     = rule.value.summary
@@ -73,7 +80,7 @@ resource "grafana_rule_group" "accounts_celery_flower" {
         model = jsonencode({
           refId         = "A"
           datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-          expr          = "count by (deployment) (kube_deployment_spec_replicas{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"} > 0 and on (namespace, deployment) kube_deployment_status_replicas_available{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"} == 0)"
+          expr          = "count by (deployment) (kube_deployment_spec_replicas{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"} > 0 and on (namespace, deployment) quantile_over_time(0.5, kube_deployment_status_replicas_available{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"}[10m]) == 0)"
           instant       = true
           intervalMs    = 1000
           maxDataPoints = 43200

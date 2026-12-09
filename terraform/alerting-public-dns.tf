@@ -41,8 +41,9 @@ locals {
   public_dns_failing_share = "(count by (module) ((${local.public_dns_names} == 0) and on (resolver) (${local.public_dns_control} == 1)) / on () group_left () ${local.public_dns_up})"
   public_dns_majority_fail = "(${local.public_dns_failing_share} > 0.5)"
 
-  # How to reproduce a module with dig, for the annotations.
-  public_dns_dig_help = "dig @{{ $labels.instance }} <name> <type>, where the dns_*_a modules are A for the host name, the dns_*_mx modules are MX for the zone, the dns_*_spf modules are TXT for the zone itself, and the dns_dmarc_* modules are TXT for _dmarc.<zone>"
+  # How to reproduce a module with dig, for the annotations. Only the per-resolver rule has an
+  # instance label; the majority rule is per module, so it names example resolvers instead.
+  public_dns_dig_types = "where the dns_*_a modules are A for the host name, the dns_*_mx modules are MX for the zone, the dns_*_spf modules are TXT for the zone itself, and the dns_dmarc_* modules are TXT for _dmarc.<zone>"
 
   public_dns_rules = {
     PublicResolverFailsThundermailName = {
@@ -51,7 +52,7 @@ locals {
       expr    = "count by (resolver, instance, module) ((${local.public_dns_names} == 0) and on (resolver) (${local.public_dns_control} == 1) unless on (module) ${local.public_dns_majority_fail})"
       for     = "15m"
       summary = "{{ $labels.resolver }} ({{ $labels.instance }}) fails {{ $labels.module }} while other resolvers answer it"
-      detail  = "For 15 minutes the public resolver {{ $labels.resolver }} ({{ $labels.instance }}) has failed the blackbox check {{ $labels.module }}, while it still resolves the control name and most other resolvers answer the same query. Users whose DNS points at {{ $labels.resolver }} may not be able to reach Thundermail. Reproduce from any host: ${local.public_dns_dig_help}. NXDOMAIN on 9.9.9.9 but NOERROR on 9.9.9.10 means Quad9's blocklist; SERVFAIL means the resolver cannot reach or validate our authoritative servers; a 0.0.0.0 or 146.112.61.x answer is a filter block page. If a deleted record was just restored, resolvers can keep answering NXDOMAIN for up to 30 minutes (the zones' negative TTL). The probe runs from AWS us-east-1, so it sees the resolver's nearest point of presence only. Tell Support, then contact the resolver operator."
+      detail  = "For 15 minutes the public resolver {{ $labels.resolver }} ({{ $labels.instance }}) has failed the blackbox check {{ $labels.module }}, while it still resolves the control name and most other resolvers answer the same query. Users whose DNS points at {{ $labels.resolver }} may not be able to reach Thundermail. Reproduce from any host: dig @{{ $labels.instance }} <name> <type>, ${local.public_dns_dig_types}. NXDOMAIN on 9.9.9.9 but NOERROR on 9.9.9.10 means Quad9's blocklist; SERVFAIL means the resolver cannot reach or validate our authoritative servers; a 0.0.0.0 or 146.112.61.x answer is a filter block page. If a deleted record was just restored, resolvers can keep answering NXDOMAIN for up to 30 minutes (the zones' negative TTL). The probe runs from AWS us-east-1, so it sees the resolver's nearest point of presence only. Tell Support, then contact the resolver operator."
     }
     ThundermailNameFailsOnMostPublicResolvers = {
       # More than half of the resolvers that are up fail the same name, and at least 3 are up:
@@ -59,7 +60,7 @@ locals {
       expr    = "${local.public_dns_majority_fail} and on () (${local.public_dns_up} >= 3)"
       for     = "5m"
       summary = "{{ $labels.module }} fails on most public resolvers"
-      detail  = "For 5 minutes more than half of the public resolvers that answer the control name have failed the blackbox check {{ $labels.module }}, with at least 3 of the 6 answering the control. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. Reproduce: ${local.public_dns_dig_help}. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules require every MX to be mail.thundermail.com."
+      detail  = "For 5 minutes more than half of the public resolvers that answer the control name have failed the blackbox check {{ $labels.module }}, with at least 3 of the 6 answering the control. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. Reproduce against a few of the resolvers, for example dig @9.9.9.9 <name> <type>, then @8.8.8.8 and @1.1.1.1, ${local.public_dns_dig_types}. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules require every MX to be mail.thundermail.com."
     }
     PublicDnsProbesBlind = {
       # Counts resolvers whose control passes, so a failing control and a missing series both

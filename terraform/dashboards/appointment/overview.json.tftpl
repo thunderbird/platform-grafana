@@ -186,7 +186,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Ready pods of the appointment-celery Deployment (worker with embedded beat) and appointment-flower.",
+      "description": "Ready pods of the appointment-celery Deployment (worker with embedded beat) and appointment-flower. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -447,7 +447,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Pods whose Ready condition is false. Anything non-zero for more than a few minutes after a sync is a stuck revision.",
+      "description": "Pending or Running pods whose Ready condition is false. Anything here for more than a few minutes after a sync is a stuck revision.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -494,7 +494,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "sum by (pod) (kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"false\"}) > 0",
+          "expr": "sum by (pod) (kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"false\"} * on (pod) group_left () (max by (pod) (kube_pod_status_phase{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",phase=~\"Pending|Running|Unknown\"}) == 1)) > 0",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -580,7 +580,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "HealthyHostCount (Minimum per minute) on the origin ALB target group. tb-prod has no origin ALB yet.",
+      "description": "HealthyHostCount (Minimum per minute) on the origin ALB target group. tb-prod has no origin ALB yet. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -660,7 +660,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "UnHealthyHostCount (Maximum over the period) on the origin ALB target group.",
+      "description": "UnHealthyHostCount (Maximum over the period) on the origin ALB target group. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -736,7 +736,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "Sum of HTTPCode_ELB_5XX_Count over the dashboard time range. ELB-generated 5xx means the load balancer had no healthy target or the target timed out; compare with Target 5xx below.",
+      "description": "Sum of HTTPCode_ELB_5XX_Count over the dashboard time range. ELB-generated 5xx means the load balancer had no healthy target or the target timed out; compare with Target 5xx below. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -753,7 +753,8 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -811,7 +812,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "Sum of HTTPCode_Target_5XX_Count over the dashboard time range: 5xx returned by the frontend nginx, including proxied /api/v1 backend errors.",
+      "description": "Sum of HTTPCode_Target_5XX_Count over the dashboard time range: 5xx returned by the frontend nginx, including proxied /api/v1 backend errors. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -828,7 +829,8 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -886,7 +888,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "RequestCount with ELB and target 5xx counts per minute on the origin ALB.",
+      "description": "RequestCount with ELB and target 5xx counts per minute on the origin ALB. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1003,7 +1005,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "(ELB 5xx + target 5xx) / requests as a percentage, per minute. FILL treats a minute with no 5xx datapoint as 0 so the line does not break.",
+      "description": "(ELB 5xx + target 5xx) / requests as a percentage, per minute. FILL treats a minute with no 5xx datapoint as 0 so the line does not break. On tb-prod these panels show a CloudWatch error until an origin ALB exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1157,7 +1159,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "Viewer requests on the distribution (Sum per 5 minutes). Cache hit rate and the rest of the edge view are on the Appointment CloudFront Edge dashboard. tb-prod has no distribution yet.",
+      "description": "Viewer requests on the distribution (Sum per 5 minutes). Cache hit rate and the rest of the edge view are on the Appointment CloudFront Edge dashboard (tb-dev only). tb-prod has no distribution yet. On tb-prod these panels show a CloudWatch error until a distribution exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1231,7 +1233,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "4xx, 5xx and total error rate as a percentage of viewer requests. A 5xx here with a quiet origin ALB points at the edge or the origin TLS path, not the app.",
+      "description": "4xx, 5xx and total error rate as a percentage of viewer requests. A 5xx here with a quiet origin ALB points at the edge or the origin TLS path, not the app. On tb-prod these panels show a CloudWatch error until a distribution exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1352,7 +1354,7 @@
         "type": "cloudwatch",
         "uid": "$${cw}"
       },
-      "description": "OriginLatency p50 and p99 in milliseconds. Needs the distribution's MonitoringSubscription; empty without one.",
+      "description": "OriginLatency p50 and p99 in milliseconds. Needs the distribution's MonitoringSubscription; empty without one. On tb-prod these panels show a CloudWatch error until a distribution exists.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1454,7 +1456,7 @@
       },
       "id": 32,
       "panels": [],
-      "title": "Celery (appointment-celery, from logs in VictoriaLogs)",
+      "title": "Celery (appointment-celery)",
       "type": "row"
     },
     {
@@ -1462,7 +1464,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Tasks the worker reported succeeded, failed (raised) or retried, per minute. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
+      "description": "Tasks succeeded, failed (raised) or retried per minute. Counted from Celery's task log lines in VictoriaLogs, excluding the 60s beat heartbeat task. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1509,7 +1511,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"succeeded in\" | stats count() succeeded",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND \"succeeded in\" AND NOT \"health.heartbeat\" | stats count() succeeded",
           "queryType": "statsRange",
           "refId": "A",
           "step": "1m"
@@ -1519,7 +1521,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] raised\" | stats count() failed",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND \"] raised\" | stats count() failed",
           "queryType": "statsRange",
           "refId": "B",
           "step": "1m"
@@ -1529,7 +1531,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] retry:\" | stats count() retried",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND \"] retry:\" | stats count() retried",
           "queryType": "statsRange",
           "refId": "C",
           "step": "1m"
@@ -1543,7 +1545,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Worker log lines with a task exception in the dashboard time range. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
+      "description": "Task exceptions logged in the dashboard time range. Counted from Celery's task log lines in VictoriaLogs, excluding the 60s beat heartbeat task. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -1560,17 +1562,86 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
+        "h": 8,
         "w": 6,
         "x": 12,
         "y": 44
       },
       "id": 34,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "${victorialogs_uid}"
+          },
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND \"] raised\" | stats count() failed",
+          "queryType": "statsRange",
+          "refId": "A",
+          "step": "1m"
+        }
+      ],
+      "title": "Celery failures (range)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "${victorialogs_uid}"
+      },
+      "description": "Beat sends appointment.tasks.health.heartbeat every 60s and the worker runs it, so about 10 is healthy. 0 means beat or the worker has stopped. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there.",
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "green",
+                "value": 8
+              }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 44
+      },
+      "id": 35,
       "options": {
         "colorMode": "background",
         "graphMode": "none",
@@ -1592,12 +1663,12 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] raised\" | stats count() failed",
+          "expr": "_time:10m cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND \"health.heartbeat\" AND \"succeeded in\" | stats count() heartbeats",
           "queryType": "stats",
           "refId": "A"
         }
       ],
-      "title": "Celery failures (range)",
+      "title": "Heartbeats (last 10m)",
       "type": "stat"
     },
     {
@@ -1605,70 +1676,12 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Tasks the worker received in the dashboard time range; compare with succeeded to spot a backlog. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
+      "description": "Most recent celery log lines with a task exception or logged at error level. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there.",
       "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 44
-      },
-      "id": 35,
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "victoriametrics-logs-datasource",
-            "uid": "${victorialogs_uid}"
-          },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] received\" | stats count() received",
-          "queryType": "stats",
-          "refId": "A"
-        }
-      ],
-      "title": "Celery tasks received (range)",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "victoriametrics-logs-datasource",
-        "uid": "${victorialogs_uid}"
-      },
-      "description": "Most recent celery log lines that mention a task failure or are logged at error level.",
-      "gridPos": {
-        "h": 4,
-        "w": 12,
-        "x": 12,
-        "y": 48
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 52
       },
       "id": 36,
       "options": {
@@ -1687,7 +1700,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND (\"] raised\" OR level:error)",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-celery-\" AND (\"] raised\" OR level:error)",
           "maxLines": 200,
           "queryType": "instant",
           "refId": "A"
@@ -1752,7 +1765,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 52
+        "y": 60
       },
       "id": 40,
       "options": {
@@ -1783,7 +1796,7 @@
       ],
       "title": "Celery CPU (cores)",
       "type": "timeseries",
-      "description": "CPU used per celery pod, 5m rate."
+      "description": "CPU used per celery pod, 5m rate. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there."
     },
     {
       "datasource": {
@@ -1841,7 +1854,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 52
+        "y": 60
       },
       "id": 41,
       "options": {
@@ -1872,7 +1885,7 @@
       ],
       "title": "Celery memory (working set)",
       "type": "timeseries",
-      "description": "Working-set memory per celery pod."
+      "description": "Working-set memory per celery pod. tb-prod has no Celery or Flower Deployment yet, so expect 0 or no data there."
     },
     {
       "collapsed": false,
@@ -1880,7 +1893,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 60
+        "y": 68
       },
       "id": 37,
       "panels": [],
@@ -1919,7 +1932,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 69
       },
       "id": 38,
       "options": {
@@ -1943,7 +1956,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"* | stats by (level) count() lines",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-$component\" | stats by (level) count() lines",
           "legendFormat": "{{level}}",
           "queryType": "statsRange",
           "refId": "A",
@@ -1963,7 +1976,7 @@
         "h": 14,
         "w": 24,
         "x": 0,
-        "y": 67
+        "y": 75
       },
       "id": 39,
       "options": {
@@ -1982,7 +1995,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"*",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:~\"^appointment-$component\"",
           "maxLines": 1000,
           "queryType": "instant",
           "refId": "A"
@@ -2047,7 +2060,7 @@
         "type": "datasource"
       },
       {
-        "allValue": "",
+        "allValue": ".*",
         "current": {
           "selected": true,
           "text": "All",
@@ -2133,7 +2146,7 @@
           "tags": {}
         },
         "refresh": 1,
-        "regex": "",
+        "regex": "/k8s-appointm-/",
         "sort": 1,
         "type": "query",
         "description": "Target group behind the selected origin ALB."

@@ -128,7 +128,7 @@ resource "grafana_data_source" "cloudwatch_tb_legacy" {
   })
 }
 
-# Provisioned by the Grafana Helm chart in platform-infrastructure with a server-assigned UID, so look it up by name.
+# Provisioned by the Grafana Helm chart in platform-infrastructure, which sets no UID, so look it up by name.
 data "grafana_data_source" "victorialogs" {
   name = "VictoriaLogs"
 }

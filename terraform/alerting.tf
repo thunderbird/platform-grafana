@@ -161,6 +161,23 @@ resource "grafana_notification_policy" "root" {
     }
   }
 
+  # Public resolver DNS checks (alerting-public-dns.tf, PE-Routing#40). Above the severity
+  # routes so a severity change can never page: these go to low-urgency PagerDuty only. One
+  # incident per resolver and name. Support Slack has no contact point yet. When it does, add
+  # a sibling policy directly above this one with the same matcher, that contact point and
+  # continue = true (a matching child would replace this route's receiver, not add to it).
+  policy {
+    contact_point = grafana_contact_point.pagerduty_platform_infra_low.name
+    group_by      = ["alertname", "resolver", "module"]
+    continue      = false
+
+    matcher {
+      label = "service"
+      match = "="
+      value = "thundermail-dns"
+    }
+  }
+
   policy {
     contact_point = grafana_contact_point.pagerduty_platform_infra.name
     group_by      = ["alertname"]

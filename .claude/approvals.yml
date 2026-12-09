@@ -1,0 +1,12 @@
+version: 1
+mode: observe
+rules:
+  - purpose: "A change takes one person other than its author. When Claude's review passes and every author is on the platform-infrastructure team, Claude approves and the author is enough."
+    paths: ["**"]
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }  # holds on a fail, when the review has no result, and when any author is outside the team
+    override:
+      - { if: "claude/code_review = pass AND ALL pr/authors = thunderbird/platform-infrastructure", verdict: { claude: approves, seats: 1 } }
+  - purpose: "A change to the review rules, CODEOWNERS, CI, the Atlantis config or the provider lock file always takes one person other than its author, and Claude never approves it."
+    paths: ["**/.claude/**", "**/REVIEW.md", "**/CLAUDE.md", "**/.gitattributes", "**/.gitmodules", "**/CODEOWNERS", ".github/**", "atlantis.yaml", "**/.terraform.lock.hcl"]
+    nested: inherit
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }

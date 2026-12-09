@@ -1,6 +1,6 @@
 name: Greptile auto-approve
 
-# Approves a pull request as github-actions[bot] when all of these hold:
+# Approves a pull request as the auto-approve GitHub App when all of these hold:
 #   - Greptile's summary comment, edited only by Greptile, scores the PR's
 #     current head commit exactly 5/5,
 #   - the opener and every commit author and committer are on
@@ -17,6 +17,12 @@ name: Greptile auto-approve
 # file on main, so a pull request cannot change what runs. Nothing here checks
 # out or runs code from the pull request; it only reads the API. Event data
 # reaches the script through env, never through ${{ }} inside run.
+#
+# The App's private key lives only in the auto-approve environment, whose
+# deployment branch rule allows main alone. Both triggers run with ref main,
+# so they can read it; a workflow pushed on any other branch cannot.
+# GITHUB_TOKEN is read-only here and the repo does not let Actions approve
+# pull requests.
 
 on:
   pull_request_target:
@@ -29,43 +35,56 @@ permissions: {}
 jobs:
   evaluate:
     if: >-
-      (github.event_name == 'pull_request_target' &&
+      ((github.event_name == 'pull_request_target' &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request &&
-       github.event.comment.user.login == 'greptile-apps[bot]')
+       github.event.comment.user.login == 'greptile-apps[bot]')) &&
+      vars.AUTO_APPROVE_CLIENT_ID != ''
+    # The job if is read before the environment loads, so the client ID must
+    # be a repository variable. Until it is set, the job is skipped.
     # On the job, not the workflow, so skipped runs (other people's comments)
     # never join the group and cannot cancel a queued run. Runs are never
     # cancelled midway, and each one dismisses stale approvals first.
     concurrency:
       group: greptile-auto-approve-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: false
+    environment: auto-approve
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: read
-      pull-requests: write
+      pull-requests: read
     steps:
-      # GITHUB_TOKEN cannot read org team membership. This token comes from a
-      # GitHub App with only the organization "Members: read" permission. If the
-      # App or its secret is missing, this step fails softly and the next step
-      # treats every author as outside the team: nothing gets approved.
+      # One App, two short-lived tokens, each with only what its job needs.
+      # GITHUB_TOKEN cannot read org team membership.
       - name: Token for team lookups
         id: team-token
-        continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.TEAM_READER_CLIENT_ID }}
-          private-key: ${{ secrets.TEAM_READER_PRIVATE_KEY }}
+          client-id: ${{ vars.AUTO_APPROVE_CLIENT_ID }}
+          private-key: ${{ secrets.AUTO_APPROVE_PRIVATE_KEY }}
           owner: thunderbird
           repositories: platform-grafana
           permission-members: read
+
+      - name: Token for approving and dismissing
+        id: approve-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AUTO_APPROVE_CLIENT_ID }}
+          private-key: ${{ secrets.AUTO_APPROVE_PRIVATE_KEY }}
+          owner: thunderbird
+          repositories: platform-grafana
+          permission-pull-requests: write
 
       - name: Approve or dismiss
         env:
           GH_TOKEN: ${{ github.token }}
           TEAM_TOKEN: ${{ steps.team-token.outputs.token }}
+          APPROVE_TOKEN: ${{ steps.approve-token.outputs.token }}
+          APP_SLUG: ${{ steps.approve-token.outputs.app-slug }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
@@ -78,17 +97,22 @@ jobs:
           # both the old and the new name.
           PROTECTED_RE='^\.github/|(^|/)CODEOWNERS$|^atlantis\.ya?ml$|(^|/)\.claude/|(^|/)\.terraform\.lock\.hcl$|(^|/)greptile\.json$|(^|/)\.greptile/'
           LOGIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$'
+          [[ $APP_SLUG =~ ^[a-z0-9][a-z0-9-]*$ && -n $APPROVE_TOKEN && -n $TEAM_TOKEN ]]
+          APP_LOGIN="${APP_SLUG}[bot]"
 
+          # Reads use the read-only GITHUB_TOKEN; only approve and dismiss
+          # use the App token.
           api() { gh api -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+          api_write() { GH_TOKEN=$APPROVE_TOKEN api "$@"; }
 
           # This workflow's own approvals, as "id<TAB>commit_id" lines.
           my_approvals() {
             api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
-              --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "APPROVED"
-                      and (.body | contains("<!-- greptile-auto-approve -->"))) | [.id, .commit_id] | @tsv'
+              | jq -r --arg app "$APP_LOGIN" --arg m "$MARKER" '.[] | select(.user.login == $app
+                      and .state == "APPROVED" and (.body | contains($m))) | [.id, .commit_id] | @tsv'
           }
           dismiss() {
-            api -X PUT "repos/$REPO/pulls/$PR/reviews/$1/dismissals" \
+            api_write -X PUT "repos/$REPO/pulls/$PR/reviews/$1/dismissals" \
               -f event=DISMISS -f message="$2" >/dev/null
             echo "Dismissed auto-approval $1: $2"
           }
@@ -252,6 +276,6 @@ jobs:
           msg=$(printf '%s\n%s\n\n%s' "$MARKER" \
             "Auto-approved by the Greptile auto-approve workflow, not by a person: Greptile scored ${head_sha:0:12} 5/5, every author is on $TEAM_ORG/$TEAM_SLUG, and no file that keeps a human reviewer changed." \
             "Atlantis counts this as \`approved\`. Merging and applying still need a code owner's approval while the ruleset requires one. This approval is withdrawn on the next push.")
-          api -X POST "repos/$REPO/pulls/$PR/reviews" \
+          api_write -X POST "repos/$REPO/pulls/$PR/reviews" \
             -f commit_id="$head_sha" -f event=APPROVE -f body="$msg" >/dev/null
           echo "Approved at ${head_sha:0:12}." | tee -a "$GITHUB_STEP_SUMMARY"

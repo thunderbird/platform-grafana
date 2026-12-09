@@ -30,7 +30,9 @@ Requires Docker and the AWS profile `mzla-shared` (shared-services account `8269
 devcontainer in `.devcontainer/` has the pinned Terraform, tflint, checkov and AWS CLI, mounts your
 `~/.aws` and sets `AWS_PROFILE=mzla-shared`. See [.devcontainer/README.md](.devcontainer/README.md).
 
-On the host:
+Open it with the devcontainer CLI (`npm install -g @devcontainers/cli`), or in VS Code with the
+[Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+extension and **Dev Containers: Reopen in Container**. With the CLI, on the host:
 
 ```bash
 devcontainer up --workspace-folder .

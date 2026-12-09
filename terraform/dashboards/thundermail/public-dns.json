@@ -132,7 +132,8 @@
       },
       "repeat": "resolver",
       "repeatDirection": "v",
-      "interval": "1m"
+      "interval": "5m",
+      "maxDataPoints": 200
     },
     {
       "id": 2,
@@ -155,7 +156,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "max by (resolver) (probe_dns_duration_seconds{job=\"public-dns\", cluster=\"mzla-eks-shared01\", source=\"\", phase=\"request\", resolver=~\"$resolver\"})",
+          "expr": "max by (resolver) (max_over_time(probe_dns_duration_seconds{job=\"public-dns\", cluster=\"mzla-eks-shared01\", source=\"\", phase=\"request\", resolver=~\"$resolver\"}[$__interval]))",
           "legendFormat": "{{resolver}}",
           "range": true
         }
@@ -175,7 +176,8 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "interval": "5m"
     }
   ]
 }

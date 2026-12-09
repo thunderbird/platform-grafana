@@ -1,0 +1,257 @@
+name: Greptile auto-approve
+
+# Approves a pull request as github-actions[bot] when all of these hold:
+#   - Greptile's summary comment, edited only by Greptile, scores the PR's
+#     current head commit exactly 5/5,
+#   - the opener and every commit author and committer are on
+#     thunderbird/platform-infrastructure (child teams count), every commit
+#     is verified, none is a web-flow commit and none has a Co-authored-by line,
+#   - no changed file is under .github/, .claude/, .greptile/, a CODEOWNERS,
+#     atlantis.yaml, greptile.json or a .terraform.lock.hcl,
+#   - the PR is open, not a draft, targets main and is not from a fork.
+# Otherwise it dismisses any approval it gave earlier. It dismisses an
+# approval on an older head first, and every one of its approvals if the run
+# fails partway.
+#
+# Safety: pull_request_target and issue_comment always run the copy of this
+# file on main, so a pull request cannot change what runs. Nothing here checks
+# out or runs code from the pull request; it only reads the API. Event data
+# reaches the script through env, never through ${{ }} inside run.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+jobs:
+  evaluate:
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.comment.user.login == 'greptile-apps[bot]')
+    # On the job, not the workflow, so skipped runs (other people's comments)
+    # never join the group and cannot cancel a queued run. Runs are never
+    # cancelled midway, and each one dismisses stale approvals first.
+    concurrency:
+      group: greptile-auto-approve-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      # GITHUB_TOKEN cannot read org team membership. This token comes from a
+      # GitHub App with only the organization "Members: read" permission. If the
+      # App or its secret is missing, this step fails softly and the next step
+      # treats every author as outside the team: nothing gets approved.
+      - name: Token for team lookups
+        id: team-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TEAM_READER_CLIENT_ID }}
+          private-key: ${{ secrets.TEAM_READER_PRIVATE_KEY }}
+          owner: thunderbird
+          repositories: platform-grafana
+          permission-members: read
+
+      - name: Approve or dismiss
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAM_TOKEN: ${{ steps.team-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+
+          TEAM_ORG=thunderbird
+          TEAM_SLUG=platform-infrastructure
+          MARKER='<!-- greptile-auto-approve -->'
+          # Paths that always keep a human reviewer. Renames are checked on
+          # both the old and the new name.
+          PROTECTED_RE='^\.github/|(^|/)CODEOWNERS$|^atlantis\.ya?ml$|(^|/)\.claude/|(^|/)\.terraform\.lock\.hcl$|(^|/)greptile\.json$|(^|/)\.greptile/'
+          LOGIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$'
+
+          api() { gh api -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+
+          # This workflow's own approvals, as "id<TAB>commit_id" lines.
+          my_approvals() {
+            api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "APPROVED"
+                      and (.body | contains("<!-- greptile-auto-approve -->"))) | [.id, .commit_id] | @tsv'
+          }
+          dismiss() {
+            api -X PUT "repos/$REPO/pulls/$PR/reviews/$1/dismissals" \
+              -f event=DISMISS -f message="$2" >/dev/null
+            echo "Dismissed auto-approval $1: $2"
+          }
+
+          # If the run exits with an error anywhere, withdraw every approval
+          # this workflow gave. Atlantis's `approved` ignores which commit was
+          # approved. An EXIT trap also covers failures inside functions.
+          on_exit() {
+            local rc=$?
+            trap - EXIT
+            (( rc == 0 )) && return 0
+            set +e
+            echo "::error::Run failed; withdrawing every auto-approval on PR #$PR."
+            while IFS=$'\t' read -r id _; do
+              [[ -n $id ]] && dismiss "$id" "Auto-approval withdrawn: the approval check failed to run."
+            done < <(my_approvals)
+            exit "$rc"
+          }
+          trap on_exit EXIT
+
+          reasons=()
+          deny() { reasons+=("$1"); }
+
+          is_member() {
+            local login=$1 state
+            [[ -n ${TEAM_TOKEN:-} ]] || return 1
+            [[ $login =~ $LOGIN_RE ]] || return 1
+            state=$(GH_TOKEN=$TEAM_TOKEN api "orgs/$TEAM_ORG/teams/$TEAM_SLUG/memberships/$login" --jq .state 2>/dev/null) || return 1
+            [[ $state == active ]]
+          }
+
+          pr_json=$(api "repos/$REPO/pulls/$PR")
+          head_sha=$(jq -er .head.sha <<<"$pr_json")
+          [[ $head_sha =~ ^[0-9a-f]{40}$ ]]
+
+          # --- Stale approvals go first, before any other check can fail ---
+          mine=$(my_approvals)
+          current_ids=()
+          while IFS=$'\t' read -r id sha; do
+            [[ -n $id ]] || continue
+            if [[ $sha != "$head_sha" ]]; then
+              dismiss "$id" "Auto-approval withdrawn: it was for ${sha:0:12}, and the head is now ${head_sha:0:12}."
+            else
+              current_ids+=("$id")
+            fi
+          done <<<"$mine"
+
+          # --- Pull request state ---
+          [[ $(jq -r .state <<<"$pr_json") == open ]] || deny "PR is not open"
+          [[ $(jq -r .draft <<<"$pr_json") == false ]] || deny "PR is a draft"
+          [[ $(jq -r .base.ref <<<"$pr_json") == main ]] || deny "base branch is not main"
+          [[ $(jq -r .head.repo.full_name <<<"$pr_json") == "$REPO" ]] || deny "head branch is in a fork"
+
+          # --- Changed files ---
+          changed=$(jq -r .changed_files <<<"$pr_json")
+          files_json=$(api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | {f: .filename, p: (.previous_filename // null)}' | jq -s .)
+          nfiles=$(jq length <<<"$files_json")
+          if (( nfiles == 0 || nfiles != changed || nfiles >= 3000 )); then
+            deny "could not list every changed file ($nfiles of $changed)"
+          fi
+          protected=$(jq -r --arg re "$PROTECTED_RE" \
+            '[.[] | .f, (.p // empty)] | map(select(test($re))) | unique | join(", ")' <<<"$files_json")
+          [[ -z $protected ]] || deny "changes paths that keep a human reviewer: $protected"
+
+          # --- Authors ---
+          opener=$(jq -er .user.login <<<"$pr_json")
+          ncommits=$(jq -r .commits <<<"$pr_json")
+          commits=$(api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" \
+            --jq '.[] | {sha, a: (.author.login // null), c: (.committer.login // null),
+                         v: .commit.verification.verified,
+                         co: (.commit.message | test("(?im)^co-authored-by:"))}' | jq -s .)
+          if (( $(jq length <<<"$commits") != ncommits || ncommits == 0 || ncommits >= 250 )); then
+            deny "could not list every commit"
+          fi
+          [[ $(jq -r '.[-1].sha // ""' <<<"$commits") == "$head_sha" ]] || deny "commit list does not end at the head"
+          [[ $(jq '[.[] | select(.v != true)] | length' <<<"$commits") == 0 ]] || deny "a commit is not verified"
+          [[ $(jq '[.[] | select(.a == null or .c == null)] | length' <<<"$commits") == 0 ]] || deny "a commit is not tied to a GitHub account"
+          # A web-flow commit (GitHub UI edit, "Update branch", some API
+          # commits) is signed by GitHub, which does not say who pushed it.
+          [[ $(jq '[.[] | select(.c == "web-flow")] | length' <<<"$commits") == 0 ]] || deny "a commit was made through GitHub (web-flow), so its pusher is unknown"
+          [[ $(jq '[.[] | select(.co)] | length' <<<"$commits") == 0 ]] || deny "a commit has a Co-authored-by line"
+          people_list=$(jq -r --arg opener "$opener" '[$opener] + [.[] | .a, .c] | map(select(. != null)) | unique | .[]' <<<"$commits")
+          mapfile -t people <<<"$people_list"
+          if (( ${#people[@]} == 0 )) || ! printf '%s\n' "${people[@]}" | grep -qxF -- "$opener"; then
+            deny "could not list the authors"
+          fi
+          for login in "${people[@]}"; do
+            is_member "$login" || deny "$login is not on $TEAM_ORG/$TEAM_SLUG (or membership could not be read)"
+          done
+
+          # --- Greptile's score for the current head ---
+          summaries=$(api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "greptile-apps[bot]" and .user.type == "Bot"
+                    and .performed_via_github_app.slug == "greptile-apps"
+                    and (.body | contains("<!-- greptile_summary -->"))) | {node_id, body}' | jq -s .)
+          if [[ $(jq length <<<"$summaries") != 1 ]]; then
+            deny "expected exactly one Greptile summary comment, found $(jq length <<<"$summaries")"
+          else
+            node_id=$(jq -r '.[0].node_id' <<<"$summaries")
+            body=$(jq -r '.[0].body' <<<"$summaries")
+
+            # Anyone with write access can edit a bot's comment. Trust the
+            # body only if Greptile wrote it and made every edit.
+            # shellcheck disable=SC2016 # $id is a GraphQL variable, not shell
+            edits=$(api graphql -f id="$node_id" -f query='
+              query($id: ID!) { node(id: $id) { ... on IssueComment {
+                author { login }
+                userContentEdits(first: 100) { totalCount nodes { editor { login } } } } } }' \
+              --jq '.data.node | [.author.login,
+                      .userContentEdits.totalCount,
+                      ([.userContentEdits.nodes[] | select((.editor.login // "") != "greptile-apps")] | length)] | @tsv')
+            IFS=$'\t' read -r c_author n_edits n_other <<<"$edits"
+            [[ $c_author == greptile-apps ]] || deny "summary comment author is $c_author"
+            (( n_edits <= 100 )) || deny "summary comment has more edits ($n_edits) than can be checked"
+            [[ $n_other == 0 ]] || deny "summary comment was edited by someone other than Greptile"
+
+            # Exactly one score heading and one score marker, both 5.
+            heads=$(grep -oE 'Confidence Score: [^<]*' <<<"$body" || true)
+            marks=$(grep -oE '<!-- greptile_confidence_score:[^>]*-->' <<<"$body" || true)
+            [[ $heads == 'Confidence Score: 5/5' ]] || deny "score heading is not exactly 5/5: ${heads:-missing}"
+            [[ $marks == '<!-- greptile_confidence_score:5 -->' ]] || deny "score marker is not exactly 5: ${marks:-missing}"
+
+            # The last non-empty line is Greptile's footer. The SHA is the
+            # commit link right before "Reviewed by Greptile", so text inside
+            # the quoted commit title cannot stand in for it.
+            [[ $(grep -c 'Last reviewed commit:' <<<"$body" || true) == 1 ]] || deny "expected one 'Last reviewed commit' line"
+            footer=$(grep -v '^[[:space:]]*$' <<<"$body" | tail -n 1 | tr -d '\r')
+            footer_re="^<sub>Reviews \([0-9]+\) · Last reviewed commit: \[.*[]]\(https://github\.com/${REPO}/commit/([0-9a-f]{40})\) · \[Reviewed by Greptile[]]\(https://www\.greptile\.com/[^)]*\)</sub>$"
+            if [[ $footer =~ $footer_re ]]; then
+              [[ ${BASH_REMATCH[1]} == "$head_sha" ]] || deny "Greptile last reviewed ${BASH_REMATCH[1]:0:12}, not the head ${head_sha:0:12}"
+            else
+              deny "could not read Greptile's last reviewed commit"
+            fi
+          fi
+
+          # --- Act ---
+          {
+            echo "### Greptile auto-approve: PR #$PR at ${head_sha:0:12}"
+            if (( ${#reasons[@]} > 0 )); then
+              echo "Not approved:"
+              printf -- '- %s\n' "${reasons[@]}"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
+          if (( ${#reasons[@]} > 0 )); then
+            for id in "${current_ids[@]}"; do
+              dismiss "$id" "Auto-approval withdrawn: ${reasons[0]}"
+            done
+            printf 'Not approved: %s\n' "${reasons[@]}"
+            exit 0
+          fi
+          if (( ${#current_ids[@]} > 0 )); then
+            echo "Already approved at ${head_sha:0:12}."
+            exit 0
+          fi
+
+          # Pin the approval to the commit that was evaluated. If the head
+          # moved meanwhile, approve nothing; the run for that push decides.
+          [[ $(api "repos/$REPO/pulls/$PR" --jq .head.sha) == "$head_sha" ]] || { echo "Head moved; not approving."; exit 0; }
+          msg=$(printf '%s\n%s\n\n%s' "$MARKER" \
+            "Auto-approved by the Greptile auto-approve workflow, not by a person: Greptile scored ${head_sha:0:12} 5/5, every author is on $TEAM_ORG/$TEAM_SLUG, and no file that keeps a human reviewer changed." \
+            "Atlantis counts this as \`approved\`. Merging and applying still need a code owner's approval while the ruleset requires one. This approval is withdrawn on the next push.")
+          api -X POST "repos/$REPO/pulls/$PR/reviews" \
+            -f commit_id="$head_sha" -f event=APPROVE -f body="$msg" >/dev/null
+          echo "Approved at ${head_sha:0:12}." | tee -a "$GITHUB_STEP_SUMMARY"

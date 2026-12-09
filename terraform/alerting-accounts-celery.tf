@@ -2,8 +2,9 @@
 # (platform-infrastructure#1945).
 #
 # Flower's own /metrics is not scraped on these clusters, so these rules use kube-state-metrics
-# Deployment availability. Routing is by severity in alerting.tf: prod Celery pages, the rest are
-# warning (low-urgency PagerDuty -> Slack #mzla-pages).
+# Deployment availability. Routing (alerting.tf): tb-prod Celery pages and tb-prod Flower is
+# low-urgency PagerDuty, both also posted to Slack by PagerDuty. tb-stage goes to Slack only, once
+# var.accounts_stage_slack_enabled is set, and is muted until then. tb-dev notifies no one.
 #
 # Before editing:
 #   - accounts-celery has no readiness probe, so a crash-looping pod counts as available for a few
@@ -123,5 +124,35 @@ resource "grafana_rule_group" "accounts_celery_flower" {
         })
       }
     }
+  }
+}
+
+# Read only when the flag is on, so plans pass before the secret exists.
+data "aws_secretsmanager_secret_version" "grafana_slack_webhook" {
+  count     = var.accounts_stage_slack_enabled ? 1 : 0
+  secret_id = "mzla/shared-services/grafana-slack-webhook"
+}
+
+resource "grafana_contact_point" "slack_accounts_stage" {
+  count = var.accounts_stage_slack_enabled ? 1 : 0
+
+  name               = "slack-accounts-stage"
+  disable_provenance = true
+
+  slack {
+    url       = sensitive(jsondecode(data.aws_secretsmanager_secret_version.grafana_slack_webhook[0].secret_string)["url"])
+    recipient = var.accounts_stage_slack_channel
+    title     = "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+    text      = "{{ .CommonAnnotations.summary }}"
+  }
+}
+
+# Always active: every day of the week, all day. Used to mute routes that should notify no one.
+resource "grafana_mute_timing" "always" {
+  name               = "always"
+  disable_provenance = true
+
+  intervals {
+    weekdays = ["monday:sunday"]
   }
 }

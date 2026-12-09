@@ -18,6 +18,9 @@ appointment_health_check_id     = "21a1fad3-5826-5102-007e-5c0b3ce5c966"
 appointment_origin_cert_arn     = "arn:aws:acm:eu-central-1:718959508124:certificate/474234d8-046c-44df-a25e-e3f35a631968"
 appointment_metrics_iam_granted = true
 
+# tb-stage appointment distribution, for the overview dashboard picker only.
+appointment_stage_distribution_id = "E3MVJ91KZVYB0U"
+
 # Send CloudFront edge (platform-infrastructure #1043). Every resource exists today
 # (#895 distribution + MonitoringSubscription, #1489 viewer cert, #1453 origin wildcard,
 # #1052 health check, #951/#1048 the CloudWatch grant), so every knob is pinned HERE

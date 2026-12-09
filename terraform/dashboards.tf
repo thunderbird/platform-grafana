@@ -161,13 +161,15 @@ resource "grafana_dashboard" "appointment_cloudfront_edge" {
   })
 }
 
-# Stage cutover view for #43. The CloudWatch and VictoriaLogs UIDs are server-assigned, hence templatefile().
-resource "grafana_dashboard" "appointment_stage" {
+# Overview across tb-dev, tb-stage and tb-prod. Grafana-side $env picks the cluster and,
+# through the hidden $cw datasource variable, the cross-account CloudWatch datasource, so
+# no CloudWatch uid is templated in. VictoriaLogs is Helm-provisioned with its own uid.
+resource "grafana_dashboard" "appointment_overview" {
   folder = grafana_folder.appointment.id
-  config_json = templatefile("${path.module}/dashboards/appointment/appointment-stage.json.tftpl", {
-    cloudwatch_tb_dev_uid       = grafana_data_source.cloudwatch_tb_dev.uid
-    victorialogs_uid            = data.grafana_data_source.victorialogs.uid
-    appointment_distribution_id = var.appointment_distribution_id
+  config_json = templatefile("${path.module}/dashboards/appointment/overview.json.tftpl", {
+    victorialogs_uid                  = data.grafana_data_source.victorialogs.uid
+    appointment_distribution_id       = var.appointment_distribution_id
+    appointment_stage_distribution_id = var.appointment_stage_distribution_id
   })
 }
 

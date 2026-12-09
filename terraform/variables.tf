@@ -23,6 +23,12 @@ variable "appointment_distribution_id" {
   default     = ""
 }
 
+variable "appointment_stage_distribution_id" {
+  description = "CloudFront distribution ID for the tb-stage appointment edge (appointment.stage-thundermail.com). Only filters the Distribution picker on the appointment overview dashboard; no alert rules use it."
+  type        = string
+  default     = ""
+}
+
 variable "appointment_health_check_id" {
   description = "Route53 health check ID for https://appointment.main.dev-thundermail.com/ (created by the Pulumi half of platform-infrastructure #826). Empty string disables the synthetic-check rule group; the dashboard's two Route53 panels still render, on an empty series."
   type        = string

@@ -21,24 +21,12 @@
       }
     ]
   },
-  "description": "Appointment on tb-dev (mzla-eks-tb-dev01, namespace appointment) for the stage cutover: pods, Argo Rollouts, the Alembic migrate Job, the origin ALB, the CloudFront edge, Celery and logs, so engineers can tell an app problem from an edge problem.",
+  "description": "Appointment on the tb-dev, tb-stage and tb-prod EKS clusters (namespace appointment): pods, revisions, the origin ALB, the CloudFront edge, Celery and logs, to tell an app problem from an edge problem.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
   "links": [
-    {
-      "asDropdown": false,
-      "icon": "external link",
-      "includeVars": false,
-      "keepTime": false,
-      "tags": [],
-      "targetBlank": true,
-      "title": "Issue #43: Appointment stage dashboard",
-      "tooltip": "",
-      "type": "link",
-      "url": "https://github.com/thunderbird/platform-grafana/issues/43"
-    },
     {
       "asDropdown": false,
       "icon": "dashboard",
@@ -74,7 +62,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Ready pods, from kube_pod_status_ready (kube-state-metrics on tb-dev) filtered on the pod name prefix. Pods of a Rollout preview ReplicaSet count too while prePromotionAnalysis runs.",
+      "description": "Ready pods from kube_pod_status_ready, matched on the pod name prefix. On tb-dev and tb-stage this is an Argo Rollout, so preview pods count while prePromotionAnalysis runs.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -123,7 +111,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-backend-.*\"} == 1) or vector(0)",
+          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-backend-.*\"} == 1) or vector(0)",
           "legendFormat": "ready",
           "refId": "A"
         }
@@ -136,7 +124,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Ready pods, from kube_pod_status_ready (kube-state-metrics on tb-dev) filtered on the pod name prefix. Pods of a Rollout preview ReplicaSet count too while prePromotionAnalysis runs.",
+      "description": "Ready pods from kube_pod_status_ready, matched on the pod name prefix. On tb-dev and tb-stage this is an Argo Rollout, so preview pods count while prePromotionAnalysis runs.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -185,7 +173,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-frontend-.*\"} == 1) or vector(0)",
+          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-frontend-.*\"} == 1) or vector(0)",
           "legendFormat": "ready",
           "refId": "A"
         }
@@ -198,7 +186,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Celery worker pods (appointment-worker-*, HPA 1 to 10) plus the single beat pod. Empty until thunderbird/appointment-deploy#19 lands the worker Deployment.",
+      "description": "Ready pods of the appointment-celery Deployment (worker with embedded beat) and appointment-flower.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -247,8 +235,8 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-worker-.*\"} == 1) or vector(0)",
-          "legendFormat": "worker",
+          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-celery-.*\"} == 1) or vector(0)",
+          "legendFormat": "celery",
           "refId": "A"
         },
         {
@@ -256,12 +244,12 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-beat-.*\"} == 1) or vector(0)",
-          "legendFormat": "beat",
+          "expr": "count(kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"true\",pod=~\"appointment-flower-.*\"} == 1) or vector(0)",
+          "legendFormat": "flower",
           "refId": "B"
         }
       ],
-      "title": "Worker ready",
+      "title": "Celery ready",
       "type": "stat"
     },
     {
@@ -322,7 +310,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "sum(increase(kube_pod_container_status_restarts_total{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\"}[1h])) or vector(0)",
+          "expr": "sum(increase(kube_pod_container_status_restarts_total{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\"}[1h])) or vector(0)",
           "legendFormat": "restarts",
           "refId": "A"
         }
@@ -386,7 +374,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "sum by (phase) (kube_pod_status_phase{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\"})",
+          "expr": "sum by (phase) (kube_pod_status_phase{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\"})",
           "legendFormat": "{{phase}}",
           "refId": "A"
         }
@@ -399,7 +387,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Restart rate per container, 15m window. A step up on backend during a rollout means the new revision is crash looping behind the preview Service.",
+      "description": "Restart rate per container, 15m window. A step up on backend during a rollout means the new revision is crash looping.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -446,7 +434,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "sum by (pod, container) (rate(kube_pod_container_status_restarts_total{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\"}[15m]))",
+          "expr": "sum by (pod, container) (rate(kube_pod_container_status_restarts_total{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\"}[15m]))",
           "legendFormat": "{{pod}}/{{container}}",
           "refId": "A"
         }
@@ -459,7 +447,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Pods whose Ready condition is false, per pod. Anything non-zero for more than a few minutes after a sync is a stuck revision.",
+      "description": "Pods whose Ready condition is false. Anything non-zero for more than a few minutes after a sync is a stuck revision.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -506,7 +494,7 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "sum by (pod) (kube_pod_status_ready{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",condition=\"false\"}) > 0",
+          "expr": "sum by (pod) (kube_pod_status_ready{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",condition=\"false\"}) > 0",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -515,398 +503,11 @@
       "type": "timeseries"
     },
     {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 13
-      },
-      "id": 9,
-      "panels": [],
-      "title": "Rollouts (Argo Rollouts blue-green)",
-      "type": "row"
-    },
-    {
       "datasource": {
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Phase label of rollout_info for the Rollout. Healthy is the steady state; Paused means a blue-green revision is waiting on prePromotionAnalysis; Degraded means the analysis failed and the active Service stayed on the old pods. Needs the Argo Rollouts controller metrics: turn on controller.metrics.enabled and its ServiceMonitor in argocd/tb-dev/helm-values/argo-rollouts.yaml (platform-infrastructure). Empty until then.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 0,
-        "y": 14
-      },
-      "id": 10,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "name",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max by (phase) (rollout_info{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=\"appointment-backend\"})",
-          "legendFormat": "{{phase}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Backend rollout phase",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "Revision number of the newest prePromotionAnalysis AnalysisRun for this Rollout, parsed from its name (rollout-podhash-revision-pre). Argo Rollouts keeps only the last few AnalysisRuns, so this is the current revision as long as the Rollout has promoted at least once since the controller last garbage-collected.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 14
-      },
-      "id": 11,
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(label_value(label_replace(analysis_run_info{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-backend-[a-z0-9]+-[0-9]+-pre\"}, \"revision\", \"$1\", \"name\", \".*-([0-9]+)-pre\"), \"revision\"))",
-          "legendFormat": "revision",
-          "refId": "A"
-        }
-      ],
-      "title": "Backend revision",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "Phase label of rollout_info for the Rollout. Healthy is the steady state; Paused means a blue-green revision is waiting on prePromotionAnalysis; Degraded means the analysis failed and the active Service stayed on the old pods. Needs the Argo Rollouts controller metrics: turn on controller.metrics.enabled and its ServiceMonitor in argocd/tb-dev/helm-values/argo-rollouts.yaml (platform-infrastructure). Empty until then.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 14
-      },
-      "id": 12,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "name",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max by (phase) (rollout_info{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=\"appointment-frontend\"})",
-          "legendFormat": "{{phase}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Frontend rollout phase",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "Revision number of the newest prePromotionAnalysis AnalysisRun for this Rollout, parsed from its name (rollout-podhash-revision-pre). Argo Rollouts keeps only the last few AnalysisRuns, so this is the current revision as long as the Rollout has promoted at least once since the controller last garbage-collected.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 14
-      },
-      "id": 13,
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(label_value(label_replace(analysis_run_info{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-frontend-[a-z0-9]+-[0-9]+-pre\"}, \"revision\", \"$1\", \"name\", \".*-([0-9]+)-pre\"), \"revision\"))",
-          "legendFormat": "revision",
-          "refId": "A"
-        }
-      ],
-      "title": "Frontend revision",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "prePromotionAnalysis AnalysisRuns the controller still holds (Argo Rollouts keeps the last few per Rollout), newest revision first. The top row per Rollout is the result of its last analysis: Successful means the active Service flipped to the new pods; Failed or Error means the old pods kept serving and the Rollout is Degraded. Needs the Argo Rollouts controller metrics: turn on controller.metrics.enabled and its ServiceMonitor in argocd/tb-dev/helm-values/argo-rollouts.yaml (platform-infrastructure). Empty until then.",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "inspect": false
-          },
-          "mappings": [
-            {
-              "options": {
-                "Error": {
-                  "color": "red",
-                  "index": 2
-                },
-                "Failed": {
-                  "color": "red",
-                  "index": 1
-                },
-                "Inconclusive": {
-                  "color": "orange",
-                  "index": 4
-                },
-                "Running": {
-                  "color": "blue",
-                  "index": 3
-                },
-                "Successful": {
-                  "color": "green",
-                  "index": 0
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "phase"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 18
-      },
-      "id": 14,
-      "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": [
-            "sum"
-          ],
-          "show": false
-        },
-        "showHeader": true,
-        "sortBy": [
-          {
-            "desc": true,
-            "displayName": "revision"
-          }
-        ]
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "label_value(label_replace(label_replace(analysis_run_info{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-(backend|frontend)-[a-z0-9]+-[0-9]+-pre\"}, \"revision\", \"$1\", \"name\", \".*-([0-9]+)-pre\"), \"rollout\", \"$1\", \"name\", \"^(appointment-(backend|frontend))-.*\"), \"revision\")",
-          "format": "table",
-          "instant": true,
-          "legendFormat": "",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "prePromotionAnalysis runs (newest first)",
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "__name__": true,
-              "cluster": true,
-              "container": true,
-              "endpoint": true,
-              "instance": true,
-              "job": true,
-              "namespace": true,
-              "pod": true,
-              "prometheus": true,
-              "region": true,
-              "service": true
-            },
-            "indexByName": {
-              "Value": 1,
-              "name": 3,
-              "phase": 2,
-              "rollout": 0
-            },
-            "renameByName": {
-              "Value": "revision",
-              "name": "analysisrun"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "Desired vs available vs updated replicas per Rollout. During a blue-green revision, updated rises to desired on the preview ReplicaSet before available follows on promotion.",
+      "description": "Ready replicas per ReplicaSet (one per revision). Two backend or frontend ReplicaSets at once means a rollout is in progress or stuck.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -927,11 +528,11 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 18
+        "w": 24,
+        "x": 0,
+        "y": 13
       },
-      "id": 15,
+      "id": 10,
       "options": {
         "legend": {
           "calcs": [
@@ -953,30 +554,12 @@
             "type": "prometheus",
             "uid": "P4169E866C3094E38"
           },
-          "expr": "rollout_info_replicas_desired{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-(backend|frontend)\"}",
-          "legendFormat": "{{name}} desired",
+          "expr": "sum by (replicaset) (kube_replicaset_status_ready_replicas{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\"}) > 0",
+          "legendFormat": "{{replicaset}}",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "rollout_info_replicas_available{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-(backend|frontend)\"}",
-          "legendFormat": "{{name}} available",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "rollout_info_replicas_updated{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",name=~\"appointment-(backend|frontend)\"}",
-          "legendFormat": "{{name}} updated",
-          "refId": "C"
         }
       ],
-      "title": "Rollout replicas",
+      "title": "Ready replicas by ReplicaSet",
       "type": "timeseries"
     },
     {
@@ -985,290 +568,19 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 26
-      },
-      "id": 16,
-      "panels": [],
-      "title": "Migration Job (appointment-migrate)",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "kube_job_status_succeeded for the Alembic Sync hook Job (thunderbird/appointment-deploy#23). BeforeHookCreation keeps the last Job until the next sync, so this shows the most recent run. Empty until that PR lands.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [
-            {
-              "options": {
-                "0": {
-                  "color": "red",
-                  "text": "NO"
-                },
-                "1": {
-                  "color": "green",
-                  "text": "YES"
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 0,
-        "y": 27
-      },
-      "id": 17,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(kube_job_status_succeeded{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",job_name=~\"appointment-migrate.*\"})",
-          "legendFormat": "succeeded",
-          "refId": "A"
-        }
-      ],
-      "title": "Migrate Job succeeded",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "kube_job_status_failed. Non-zero with succeeded NO means the sync is blocked at wave 0 and no Rollout started.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 27
-      },
-      "id": 18,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(kube_job_status_failed{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",job_name=~\"appointment-migrate.*\"})",
-          "legendFormat": "failed",
-          "refId": "A"
-        }
-      ],
-      "title": "Migrate Job failed pods",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "Pods currently running the migration. Should be 0 outside a sync.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "blue",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 27
-      },
-      "id": 19,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(kube_job_status_active{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",job_name=~\"appointment-migrate.*\"})",
-          "legendFormat": "active",
-          "refId": "A"
-        }
-      ],
-      "title": "Migrate Job active",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "P4169E866C3094E38"
-      },
-      "description": "kube_job_status_completion_time of the last Job.",
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "dateTimeFromNow"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 27
-      },
-      "id": 20,
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "P4169E866C3094E38"
-          },
-          "expr": "max(kube_job_status_completion_time{cluster=\"mzla-eks-tb-dev01\",namespace=\"appointment\",job_name=~\"appointment-migrate.*\"}) * 1000",
-          "legendFormat": "completed",
-          "refId": "A"
-        }
-      ],
-      "title": "Last migration completed",
-      "type": "stat"
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 31
+        "y": 21
       },
       "id": 21,
       "panels": [],
-      "title": "Origin ALB (appointment-origin-tb-dev, eu-central-1)",
+      "title": "Origin ALB (appointment-origin-main, eu-central-1)",
       "type": "row"
     },
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
-      "description": "HealthyHostCount (Minimum over the period) on the origin ALB target group. The frontend Rollout has 2 replicas behind the active Service.",
+      "description": "HealthyHostCount (Minimum per minute) on the origin ALB target group. tb-prod has no origin ALB yet.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -1297,7 +609,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 32
+        "y": 22
       },
       "id": 22,
       "options": {
@@ -1319,7 +631,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb",
@@ -1346,7 +658,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "UnHealthyHostCount (Maximum over the period) on the origin ALB target group.",
       "fieldConfig": {
@@ -1373,7 +685,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 32
+        "y": 22
       },
       "id": 23,
       "options": {
@@ -1395,7 +707,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb",
@@ -1422,7 +734,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "Sum of HTTPCode_ELB_5XX_Count over the dashboard time range. ELB-generated 5xx means the load balancer had no healthy target or the target timed out; compare with Target 5xx below.",
       "fieldConfig": {
@@ -1449,7 +761,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 32
+        "y": 22
       },
       "id": 24,
       "options": {
@@ -1471,7 +783,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1497,7 +809,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "Sum of HTTPCode_Target_5XX_Count over the dashboard time range: 5xx returned by the frontend nginx, including proxied /api/v1 backend errors.",
       "fieldConfig": {
@@ -1524,7 +836,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 32
+        "y": 22
       },
       "id": 25,
       "options": {
@@ -1546,7 +858,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1572,7 +884,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "RequestCount with ELB and target 5xx counts per minute on the origin ALB.",
       "fieldConfig": {
@@ -1597,7 +909,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 36
+        "y": 26
       },
       "id": 26,
       "options": {
@@ -1619,7 +931,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1641,7 +953,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1663,7 +975,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1689,7 +1001,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "(ELB 5xx + target 5xx) / requests as a percentage, per minute. FILL treats a minute with no 5xx datapoint as 0 so the line does not break.",
       "fieldConfig": {
@@ -1715,7 +1027,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 36
+        "y": 26
       },
       "id": 27,
       "options": {
@@ -1737,7 +1049,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1760,7 +1072,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1783,7 +1095,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "LoadBalancer": "$origin_alb"
@@ -1806,7 +1118,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {},
           "expression": "100 * (FILL(elb5xx, 0) + FILL(tgt5xx, 0)) / req",
@@ -1833,7 +1145,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 34
       },
       "id": 28,
       "panels": [],
@@ -1843,9 +1155,9 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
-      "description": "Viewer requests on the distribution (Sum per 5 minutes). The full edge view, including cache hit rate and origin latency, is the Appointment CloudFront Edge dashboard in this folder.",
+      "description": "Viewer requests on the distribution (Sum per 5 minutes). Cache hit rate and the rest of the edge view are on the Appointment CloudFront Edge dashboard. tb-prod has no distribution yet.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1868,7 +1180,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 45
+        "y": 35
       },
       "id": 29,
       "options": {
@@ -1890,7 +1202,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -1917,7 +1229,7 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
       "description": "4xx, 5xx and total error rate as a percentage of viewer requests. A 5xx here with a quiet origin ALB points at the edge or the origin TLS path, not the app.",
       "fieldConfig": {
@@ -1943,7 +1255,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 45
+        "y": 35
       },
       "id": 30,
       "options": {
@@ -1965,7 +1277,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -1988,7 +1300,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -2011,7 +1323,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -2038,9 +1350,9 @@
     {
       "datasource": {
         "type": "cloudwatch",
-        "uid": "${cloudwatch_tb_dev_uid}"
+        "uid": "$${cw}"
       },
-      "description": "OriginLatency p50 and p99 in milliseconds (needs the MonitoringSubscription, live since platform-infrastructure #826). Rising latency with a healthy ALB means the backend is slow, not down.",
+      "description": "OriginLatency p50 and p99 in milliseconds. Needs the distribution's MonitoringSubscription; empty without one.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2063,7 +1375,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 45
+        "y": 35
       },
       "id": 31,
       "options": {
@@ -2085,7 +1397,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -2108,7 +1420,7 @@
         {
           "datasource": {
             "type": "cloudwatch",
-            "uid": "${cloudwatch_tb_dev_uid}"
+            "uid": "$${cw}"
           },
           "dimensions": {
             "DistributionId": "$distribution_id",
@@ -2138,11 +1450,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 43
       },
       "id": 32,
       "panels": [],
-      "title": "Celery worker (from worker logs in VictoriaLogs)",
+      "title": "Celery (appointment-celery, from logs in VictoriaLogs)",
       "type": "row"
     },
     {
@@ -2150,7 +1462,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Tasks the worker reported succeeded, failed (raised) or retried, per minute. There is no Celery metrics exporter on tb-dev (Flower is out of scope in thunderbird/appointment-deploy#19), so these panels count Celery's own INFO log lines that Vector ships.",
+      "description": "Tasks the worker reported succeeded, failed (raised) or retried, per minute. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2173,7 +1485,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 54
+        "y": 44
       },
       "id": 33,
       "options": {
@@ -2197,7 +1509,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND \"succeeded in\" | stats count() succeeded",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"succeeded in\" | stats count() succeeded",
           "queryType": "statsRange",
           "refId": "A",
           "step": "1m"
@@ -2207,7 +1519,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND \"] raised\" | stats count() failed",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] raised\" | stats count() failed",
           "queryType": "statsRange",
           "refId": "B",
           "step": "1m"
@@ -2217,7 +1529,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND \"] retry:\" | stats count() retried",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] retry:\" | stats count() retried",
           "queryType": "statsRange",
           "refId": "C",
           "step": "1m"
@@ -2231,7 +1543,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Worker log lines with a task exception in the dashboard time range. There is no Celery metrics exporter on tb-dev (Flower is out of scope in thunderbird/appointment-deploy#19), so these panels count Celery's own INFO log lines that Vector ships.",
+      "description": "Worker log lines with a task exception in the dashboard time range. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -2256,7 +1568,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 54
+        "y": 44
       },
       "id": 34,
       "options": {
@@ -2280,7 +1592,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND \"] raised\" | stats count() failed",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] raised\" | stats count() failed",
           "queryType": "stats",
           "refId": "A"
         }
@@ -2293,7 +1605,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Tasks the worker received in the dashboard time range; compare with succeeded to spot a backlog. There is no Celery metrics exporter on tb-dev (Flower is out of scope in thunderbird/appointment-deploy#19), so these panels count Celery's own INFO log lines that Vector ships.",
+      "description": "Tasks the worker received in the dashboard time range; compare with succeeded to spot a backlog. There is no Celery metrics exporter, so these panels count Celery's own INFO log lines. The beat heartbeat task runs every 60s and counts as one received and one succeeded task per minute.",
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -2314,7 +1626,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 54
+        "y": 44
       },
       "id": 35,
       "options": {
@@ -2338,7 +1650,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND \"] received\" | stats count() received",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND \"] received\" | stats count() received",
           "queryType": "stats",
           "refId": "A"
         }
@@ -2351,12 +1663,12 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Most recent worker log lines that mention a task failure.",
+      "description": "Most recent celery log lines that mention a task failure or are logged at error level.",
       "gridPos": {
         "h": 4,
         "w": 12,
         "x": 12,
-        "y": 58
+        "y": 48
       },
       "id": 36,
       "options": {
@@ -2375,14 +1687,192 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-worker-\"* AND (\"] raised\" OR level:error)",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-celery-\"* AND (\"] raised\" OR level:error)",
           "maxLines": 200,
           "queryType": "instant",
           "refId": "A"
         }
       ],
-      "title": "Worker errors",
+      "title": "Celery errors",
       "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "P4169E866C3094E38"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 52
+      },
+      "id": 40,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "P4169E866C3094E38"
+          },
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",pod=~\"appointment-celery-.*\",container!=\"\",container!=\"POD\"}[5m]))",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Celery CPU (cores)",
+      "type": "timeseries",
+      "description": "CPU used per celery pod, 5m rate."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "P4169E866C3094E38"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 52
+      },
+      "id": 41,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "P4169E866C3094E38"
+          },
+          "expr": "sum by (pod) (container_memory_working_set_bytes{cluster=\"mzla-eks-$${env}01\",namespace=\"appointment\",pod=~\"appointment-celery-.*\",container!=\"\",container!=\"POD\"})",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Celery memory (working set)",
+      "type": "timeseries",
+      "description": "Working-set memory per celery pod."
     },
     {
       "collapsed": false,
@@ -2390,7 +1880,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 62
+        "y": 60
       },
       "id": 37,
       "panels": [],
@@ -2429,7 +1919,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 61
       },
       "id": 38,
       "options": {
@@ -2453,7 +1943,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"* | stats by (level) count() lines",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"* | stats by (level) count() lines",
           "legendFormat": "{{level}}",
           "queryType": "statsRange",
           "refId": "A",
@@ -2468,12 +1958,12 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "${victorialogs_uid}"
       },
-      "description": "Pod logs for the appointment namespace on tb-dev, filtered by the Component picker (All matches every appointment-* pod, including migrate Job pods).",
+      "description": "Pod logs for the appointment namespace, filtered by the Component picker (All matches every appointment-* pod).",
       "gridPos": {
         "h": 14,
         "w": 24,
         "x": 0,
-        "y": 69
+        "y": 67
       },
       "id": 39,
       "options": {
@@ -2492,7 +1982,7 @@
             "type": "victoriametrics-logs-datasource",
             "uid": "${victorialogs_uid}"
           },
-          "expr": "cluster:\"mzla-eks-tb-dev01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"*",
+          "expr": "cluster:\"mzla-eks-$${env}01\" AND namespace:\"appointment\" AND pod:\"appointment-$component\"*",
           "maxLines": 1000,
           "queryType": "instant",
           "refId": "A"
@@ -2506,11 +1996,56 @@
   "schemaVersion": 39,
   "tags": [
     "appointment",
-    "tb-dev",
-    "stage"
+    "eks"
   ],
   "templating": {
     "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": "tb-dev",
+          "value": "tb-dev"
+        },
+        "description": "Selects cluster mzla-eks-<env>01, the matching cross-account CloudWatch datasource, and the logs.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Environment",
+        "multi": false,
+        "name": "env",
+        "options": [
+          {
+            "selected": true,
+            "text": "tb-dev",
+            "value": "tb-dev"
+          },
+          {
+            "selected": false,
+            "text": "tb-stage",
+            "value": "tb-stage"
+          },
+          {
+            "selected": false,
+            "text": "tb-prod",
+            "value": "tb-prod"
+          }
+        ],
+        "query": "tb-dev,tb-stage,tb-prod",
+        "type": "custom"
+      },
+      {
+        "current": {},
+        "description": "Cross-account CloudWatch datasource for the selected environment.",
+        "hide": 2,
+        "includeAll": false,
+        "label": "CloudWatch",
+        "multi": false,
+        "name": "cw",
+        "options": [],
+        "query": "cloudwatch",
+        "refresh": 1,
+        "regex": "/$${env}01/",
+        "type": "datasource"
+      },
       {
         "allValue": "",
         "current": {
@@ -2524,7 +2059,7 @@
         "multi": false,
         "name": "component",
         "options": [],
-        "query": "backend,frontend,worker,beat,migrate",
+        "query": "backend,frontend,celery,flower",
         "type": "custom"
       },
       {
@@ -2535,7 +2070,7 @@
         },
         "datasource": {
           "type": "cloudwatch",
-          "uid": "${cloudwatch_tb_dev_uid}"
+          "uid": "$${cw}"
         },
         "definition": "dimension_values(eu-central-1,AWS/ApplicationELB,RequestCount,LoadBalancer)",
         "hide": 0,
@@ -2559,9 +2094,10 @@
           "tags": {}
         },
         "refresh": 1,
-        "regex": "/^app\\/appointment-origin-tb-dev\\//",
+        "regex": "/^app\\/appointment-origin-/",
         "sort": 1,
-        "type": "query"
+        "type": "query",
+        "description": "The env's appointment-origin-main ALB. Empty on tb-prod until its origin ALB exists."
       },
       {
         "current": {
@@ -2571,7 +2107,7 @@
         },
         "datasource": {
           "type": "cloudwatch",
-          "uid": "${cloudwatch_tb_dev_uid}"
+          "uid": "$${cw}"
         },
         "definition": "dimension_values(eu-central-1,AWS/ApplicationELB,HealthyHostCount,TargetGroup,{\"LoadBalancer\":\"$origin_alb\"})",
         "hide": 0,
@@ -2599,7 +2135,8 @@
         "refresh": 1,
         "regex": "",
         "sort": 1,
-        "type": "query"
+        "type": "query",
+        "description": "Target group behind the selected origin ALB."
       },
       {
         "current": {
@@ -2609,7 +2146,7 @@
         },
         "datasource": {
           "type": "cloudwatch",
-          "uid": "${cloudwatch_tb_dev_uid}"
+          "uid": "$${cw}"
         },
         "definition": "dimension_values(us-east-1,AWS/CloudFront,Requests,DistributionId)",
         "hide": 0,
@@ -2633,9 +2170,10 @@
           "tags": {}
         },
         "refresh": 1,
-        "regex": "${appointment_distribution_id}",
+        "regex": "/^(${appointment_distribution_id}|${appointment_stage_distribution_id})$/",
         "sort": 1,
-        "type": "query"
+        "type": "query",
+        "description": "Appointment CloudFront distribution in the env's account. Empty on tb-prod until its distribution exists."
       }
     ]
   },
@@ -2645,7 +2183,7 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Appointment - Stage (tb-dev)",
-  "uid": "appointment-stage",
+  "title": "Appointment - Overview",
+  "uid": "appointment-overview",
   "version": 1
 }

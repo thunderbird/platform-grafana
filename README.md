@@ -26,28 +26,42 @@ platform-grafana/
 
 ## Running Locally
 
-Requires AWS profile `mzla-shared` (shared-services account `826971876779`). The devcontainer in
-`.devcontainer/` has the pinned Terraform, tflint, checkov and AWS CLI, mounts your `~/.aws` and
-sets `AWS_PROFILE=mzla-shared`. See [.devcontainer/README.md](.devcontainer/README.md).
+Requires Docker and the AWS profile `mzla-shared` (shared-services account `826971876779`). The
+devcontainer in `.devcontainer/` has the pinned Terraform, tflint, checkov and AWS CLI, mounts your
+`~/.aws` and sets `AWS_PROFILE=mzla-shared`. See [.devcontainer/README.md](.devcontainer/README.md).
+
+On the host:
 
 ```bash
 devcontainer up --workspace-folder .
 devcontainer exec --workspace-folder . bash
+```
 
-aws sso login
+Inside the container:
+
+```bash
+aws sso login --use-device-code
 cd terraform
 terraform init -backend-config=backend-config.hcl
 terraform plan -out=local.tfplan
 terraform apply local.tfplan
 ```
 
-Atlantis plans every PR against live state, so a local apply needs care:
+`--use-device-code` prints a URL and code to open in a browser on the host, because the container
+can't receive the browser callback. Logging in on the host also works, since the token cache is
+shared.
 
-- Apply only from a branch rebased on `main`, and merge it right after. Until it merges, the next
-  Atlantis plan on any other PR is computed from `main` and would revert your change.
-- A local apply skips the Atlantis project lock, so it won't wait for an open PR's plan. It still
-  takes the DynamoDB state lock, so it can't run at the same moment as an Atlantis apply.
-- `local.tfplan` holds secret values in plain text. It is gitignored; delete it after applying.
+A local apply goes around Atlantis, so:
+
+- Apply only what an approved PR contains, from its branch rebased on `main`, and merge it right
+  after. The plan then also includes anything merged but never applied, so read all of it.
+- Any open PR whose branch lacks your change plans a revert of it until it is rebased, and your
+  apply makes existing Atlantis plans stale. Re-run `atlantis plan` on those PRs.
+- A local apply skips the Atlantis project lock but still takes the DynamoDB state lock, so it
+  can't overlap an Atlantis plan or apply. If state changed after your plan, Terraform rejects
+  `local.tfplan` as stale; plan again.
+- `local.tfplan` holds secret values in plain text and sits in the mounted workspace, so it is on
+  the host disk too. It is gitignored; delete it after applying.
 
 ## Dashboards
 

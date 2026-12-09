@@ -77,16 +77,17 @@ resource "grafana_notification_policy" "root" {
   group_interval  = "5m"
   repeat_interval = "4h"
 
-  # Accounts Celery/Flower on tb-stage and tb-dev (alerting-accounts-celery.tf). Above the severity
-  # routes so warning doesn't reach PagerDuty. tb-stage goes to Slack only, and is muted until
-  # var.accounts_stage_slack_enabled. tb-dev is always muted. Muted routes set no contact point; they
-  # inherit the root's. tb-prod falls through to the severity routes: page -> PagerDuty, warning ->
-  # low-urgency PagerDuty; both post to Slack through the PagerDuty integration.
+  # Every service=accounts alert on tb-stage and tb-dev (today only alerting-accounts-celery.tf).
+  # Above the severity routes so warning doesn't reach PagerDuty. tb-stage goes to Slack only, and is
+  # muted until var.accounts_stage_slack_enabled. tb-dev is always muted. Muted routes set no contact
+  # point; they inherit the root's. tb-prod falls through to the severity routes: page -> PagerDuty,
+  # warning -> low-urgency PagerDuty; both post to Slack through the PagerDuty integration.
   policy {
-    contact_point = var.accounts_stage_slack_enabled ? grafana_contact_point.slack_accounts_stage[0].name : null
-    mute_timings  = var.accounts_stage_slack_enabled ? null : [grafana_mute_timing.always.name]
-    group_by      = ["alertname"]
-    continue      = false
+    contact_point   = var.accounts_stage_slack_enabled ? grafana_contact_point.slack_accounts_stage[0].name : null
+    mute_timings    = var.accounts_stage_slack_enabled ? null : [grafana_mute_timing.accounts_always.name]
+    group_by        = ["alertname"]
+    continue        = false
+    repeat_interval = "24h"
 
     matcher {
       label = "service"
@@ -96,12 +97,12 @@ resource "grafana_notification_policy" "root" {
     matcher {
       label = "cluster"
       match = "="
-      value = "mzla-eks-tb-stage01"
+      value = local.accounts_celery_envs.Stage.cluster
     }
   }
 
   policy {
-    mute_timings = [grafana_mute_timing.always.name]
+    mute_timings = [grafana_mute_timing.accounts_always.name]
     group_by     = ["alertname"]
     continue     = false
 
@@ -113,7 +114,7 @@ resource "grafana_notification_policy" "root" {
     matcher {
       label = "cluster"
       match = "="
-      value = "mzla-eks-tb-dev01"
+      value = local.accounts_celery_envs.Dev.cluster
     }
   }
 

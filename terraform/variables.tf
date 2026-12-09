@@ -101,13 +101,13 @@ variable "thundermail_stage_metrics_iam_granted" {
 }
 
 variable "accounts_stage_slack_enabled" {
-  description = "Send Accounts tb-stage alerts to Slack. Needs the Secrets Manager secret mzla/shared-services/grafana-slack-webhook (JSON key url, a Slack incoming webhook) and accounts_stage_slack_channel. While false, tb-stage Accounts alerts are muted, the same as tb-dev."
+  description = "Send Accounts tb-stage alerts to Slack. Needs the Secrets Manager secret mzla/shared-services/grafana-terraform-slack-webhook (JSON key url, a Slack incoming webhook) and accounts_stage_slack_channel. While false, tb-stage Accounts alerts are muted, the same as tb-dev."
   type        = bool
   default     = false
 }
 
 variable "accounts_stage_slack_channel" {
-  description = "Slack channel for Accounts tb-stage alerts. Required when accounts_stage_slack_enabled is true."
+  description = "Slack channel for Accounts tb-stage alerts. Required when accounts_stage_slack_enabled is true. A Slack app incoming webhook posts to the channel it was created for, so create the webhook for this channel."
   type        = string
   default     = ""
 

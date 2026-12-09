@@ -127,10 +127,12 @@ resource "grafana_rule_group" "accounts_celery_flower" {
   }
 }
 
-# Read only when the flag is on, so plans pass before the secret exists.
+# Read only when the flag is on, so plans pass before the secret exists. The name stays under
+# grafana-terraform* so the Atlantis task role can read it (see deadman.tf). The webhook URL WILL be
+# written to Terraform state in plaintext, like the PagerDuty key (alerting.tf).
 data "aws_secretsmanager_secret_version" "grafana_slack_webhook" {
   count     = var.accounts_stage_slack_enabled ? 1 : 0
-  secret_id = "mzla/shared-services/grafana-slack-webhook"
+  secret_id = "mzla/shared-services/grafana-terraform-slack-webhook"
 }
 
 resource "grafana_contact_point" "slack_accounts_stage" {
@@ -143,16 +145,18 @@ resource "grafana_contact_point" "slack_accounts_stage" {
     url       = sensitive(jsondecode(data.aws_secretsmanager_secret_version.grafana_slack_webhook[0].secret_string)["url"])
     recipient = var.accounts_stage_slack_channel
     title     = "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
-    text      = "{{ .CommonAnnotations.summary }}"
+    text      = "{{ range .Alerts }}{{ .Annotations.summary }}{{ if .Labels.deployment }} ({{ .Labels.deployment }}){{ end }}\n{{ end }}"
   }
 }
 
-# Always active: every day of the week, all day. Used to mute routes that should notify no one.
-resource "grafana_mute_timing" "always" {
-  name               = "always"
+# Always active: every day, all day. Mutes the Accounts tb-dev route, and tb-stage while Slack is
+# off. Don't edit it in the UI or reuse it. Grafana's Alertmanager numbers sunday 0, so the range must
+# start on sunday.
+resource "grafana_mute_timing" "accounts_always" {
+  name               = "accounts-mute-always"
   disable_provenance = true
 
   intervals {
-    weekdays = ["monday:sunday"]
+    weekdays = ["sunday:saturday"]
   }
 }

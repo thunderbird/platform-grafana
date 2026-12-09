@@ -26,14 +26,28 @@ platform-grafana/
 
 ## Running Locally
 
-Requires AWS profile `mzla-shared` (shared-services account `826971876779`).
+Requires AWS profile `mzla-shared` (shared-services account `826971876779`). The devcontainer in
+`.devcontainer/` has the pinned Terraform, tflint, checkov and AWS CLI, mounts your `~/.aws` and
+sets `AWS_PROFILE=mzla-shared`. See [.devcontainer/README.md](.devcontainer/README.md).
 
 ```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash
+
+aws sso login
 cd terraform
 terraform init -backend-config=backend-config.hcl
-terraform plan
-terraform apply
+terraform plan -out=local.tfplan
+terraform apply local.tfplan
 ```
+
+Atlantis plans every PR against live state, so a local apply needs care:
+
+- Apply only from a branch rebased on `main`, and merge it right after. Until it merges, the next
+  Atlantis plan on any other PR is computed from `main` and would revert your change.
+- A local apply skips the Atlantis project lock, so it won't wait for an open PR's plan. It still
+  takes the DynamoDB state lock, so it can't run at the same moment as an Atlantis apply.
+- `local.tfplan` holds secret values in plain text. It is gitignored; delete it after applying.
 
 ## Dashboards
 

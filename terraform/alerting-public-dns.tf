@@ -3,19 +3,27 @@
 # Probe: blackbox-exporter on mzla-eks-shared01 (platform-infrastructure
 # argocd/observability/vmscrapeconfig-public-dns.yaml, job="public-dns"). Each series is one
 # resolver (label resolver, instance = resolver IP) x one dns_* module (one name and type).
-# dns_control_example_com_a is the control: if a resolver fails it, the resolver is down or
-# unreachable from shared01, and its other results say nothing about our names.
+# dns_control_root_servers_a is the control: if a resolver fails it, the resolver is down or
+# unreachable from shared01, and its other results say nothing about our names. "Up" below
+# means a resolver whose control passes.
 #
-#   one resolver fails a name, control OK, others resolve it -> PublicResolverFailsThundermailName
-#   every resolver fails a name (most controls OK)           -> ThundermailNameFailsOnAllPublicResolvers
-#   fewer than 3 of 6 controls pass (failing or missing)     -> PublicDnsProbesBlind
-#   one resolver fails everything, control included          -> no alert (dashboard only)
+#   a resolver that is up fails a name, at most half of those up fail it -> PublicResolverFailsThundermailName
+#   more than half of the resolvers up fail a name, at least 3 are up    -> ThundermailNameFailsOnMostPublicResolvers
+#   fewer than 3 of 6 resolvers up (control failing or missing)          -> PublicDnsProbesBlind
+#   one resolver fails everything, control included                       -> no alert (dashboard only)
+#
+# The threshold of 3 assumes the 6 resolvers in the VMScrapeConfig; revisit it if that list
+# changes size.
+#
+# The selectors pin cluster="mzla-eks-shared01" and source="": vmauth's e2e-testing user can
+# write to the same tenant, but it always carries source="e2e-testing", so it cannot fake or
+# hide these series.
 #
 # Routing: the service="thundermail-dns" route in alerting.tf sends every rule here to the
 # low-urgency PagerDuty contact point (Slack #mzla-pages through the PagerDuty integration),
 # whatever the severity, so none of them can page. Support Slack is not wired: there is no
 # Support Slack contact point in this repo. When one exists, add a sibling route for it above
-# that one with continue = true.
+# that one with continue = true and the same group_by.
 #
 # All rules are severity=warning and ship paused until the probe has read 1 everywhere for
 # a few days.
@@ -23,34 +31,44 @@
 # Runbook: docs/observability.md "Public resolver DNS checks" in platform-infrastructure.
 
 locals {
-  public_dns_names   = "probe_success{job=\"public-dns\", module!=\"dns_control_example_com_a\"}"
-  public_dns_control = "probe_success{job=\"public-dns\", module=\"dns_control_example_com_a\"}"
+  public_dns_selector = "job=\"public-dns\", cluster=\"mzla-eks-shared01\", source=\"\""
+  public_dns_names    = "probe_success{${local.public_dns_selector}, module!=\"dns_control_root_servers_a\"}"
+  public_dns_control  = "probe_success{${local.public_dns_selector}, module=\"dns_control_root_servers_a\"}"
+
+  # Resolvers up: resolvers whose control passes, counted once each.
+  public_dns_up = "count(count by (resolver) (${local.public_dns_control} == 1))"
+  # Per name: the share of resolvers up that fail it, and whether more than half do.
+  public_dns_failing_share = "(count by (module) ((${local.public_dns_names} == 0) and on (resolver) (${local.public_dns_control} == 1)) / on () group_left () ${local.public_dns_up})"
+  public_dns_majority_fail = "(${local.public_dns_failing_share} > 0.5)"
+
+  # How to reproduce a module with dig, for the annotations.
+  public_dns_dig_help = "dig @{{ $labels.instance }} <name> <type>, where the dns_*_a modules are A for the host name, the dns_*_mx modules are MX for the zone, the dns_*_spf modules are TXT for the zone itself, and the dns_dmarc_* modules are TXT for _dmarc.<zone>"
 
   public_dns_rules = {
     PublicResolverFailsThundermailName = {
       # The Quad9 / mail.twc.com case: one resolver, our name only. Excludes resolvers whose
-      # control fails and names that fail everywhere (the next rule).
-      expr    = "count by (resolver, instance, module) ((${local.public_dns_names} == 0) and on (resolver) (${local.public_dns_control} == 1) unless on (module) (max by (module) (${local.public_dns_names}) == 0))"
+      # control fails and names that most resolvers fail (the next rule).
+      expr    = "count by (resolver, instance, module) ((${local.public_dns_names} == 0) and on (resolver) (${local.public_dns_control} == 1) unless on (module) ${local.public_dns_majority_fail})"
       for     = "15m"
       summary = "{{ $labels.resolver }} ({{ $labels.instance }}) fails {{ $labels.module }} while other resolvers answer it"
-      detail  = "For 15 minutes the public resolver {{ $labels.resolver }} ({{ $labels.instance }}) has failed the blackbox check {{ $labels.module }}, while it still resolves the control name and at least one other resolver answers the same query. Users whose DNS points at {{ $labels.resolver }} may not be able to reach Thundermail. Reproduce from any host: dig @{{ $labels.instance }} <name> <type> (name and type are in the module name). NXDOMAIN on 9.9.9.9 but NOERROR on 9.9.9.10 means Quad9's blocklist; SERVFAIL means the resolver cannot reach or validate our authoritative servers; a 0.0.0.0 or 146.112.61.x answer is a filter block page. The probe runs from AWS us-east-1, so it sees the resolver's nearest point of presence only. Tell Support, then contact the resolver operator."
+      detail  = "For 15 minutes the public resolver {{ $labels.resolver }} ({{ $labels.instance }}) has failed the blackbox check {{ $labels.module }}, while it still resolves the control name and most other resolvers answer the same query. Users whose DNS points at {{ $labels.resolver }} may not be able to reach Thundermail. Reproduce from any host: ${local.public_dns_dig_help}. NXDOMAIN on 9.9.9.9 but NOERROR on 9.9.9.10 means Quad9's blocklist; SERVFAIL means the resolver cannot reach or validate our authoritative servers; a 0.0.0.0 or 146.112.61.x answer is a filter block page. If a deleted record was just restored, resolvers can keep answering NXDOMAIN for up to 30 minutes (the zones' negative TTL). The probe runs from AWS us-east-1, so it sees the resolver's nearest point of presence only. Tell Support, then contact the resolver operator."
     }
-    ThundermailNameFailsOnAllPublicResolvers = {
-      # Every resolver fails the same name while at least 3 of 6 controls pass: the problem is
-      # our record or our authoritative DNS (Cloudflare), not a resolver.
-      expr    = "count by (module) (max by (module) (${local.public_dns_names}) == 0) and on () (count(${local.public_dns_control} == 1) >= 3)"
+    ThundermailNameFailsOnMostPublicResolvers = {
+      # More than half of the resolvers that are up fail the same name, and at least 3 are up:
+      # the problem is our record or our authoritative DNS (Cloudflare), not a resolver.
+      expr    = "${local.public_dns_majority_fail} and on () (${local.public_dns_up} >= 3)"
       for     = "5m"
-      summary = "{{ $labels.module }} fails on every public resolver"
-      detail  = "For 5 minutes every public resolver has failed the blackbox check {{ $labels.module }}, while most of them resolve the control name. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent external-dns or manual DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules pin mail.thundermail.com."
+      summary = "{{ $labels.module }} fails on most public resolvers"
+      detail  = "For 5 minutes more than half of the public resolvers that answer the control name have failed the blackbox check {{ $labels.module }}, with at least 3 of the 6 answering the control. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. Reproduce: ${local.public_dns_dig_help}. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules require every MX to be mail.thundermail.com."
     }
     PublicDnsProbesBlind = {
-      # Counts healthy controls, so a failing control and a missing series both count against
-      # it: 5 of 6 series gone with one healthy still fires. Same threshold of 3 that
-      # ThundermailNameFailsOnAllPublicResolvers needs to say anything.
-      expr    = "3 - (count(${local.public_dns_control} == 1) or vector(0)) > 0"
+      # Counts resolvers whose control passes, so a failing control and a missing series both
+      # count against it: 5 of 6 series gone with one healthy still fires. Same threshold of 3
+      # that ThundermailNameFailsOnMostPublicResolvers needs to say anything.
+      expr    = "3 - (${local.public_dns_up} or vector(0)) > 0"
       for     = "15m"
       summary = "Public resolver DNS checks are not working"
-      detail  = "For 15 minutes fewer than 3 of the 6 public resolvers have answered the control name example.com (the rest failed it or have no series), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP 53 egress from the nodes through the NAT gateways."
+      detail  = "For 15 minutes fewer than 3 of the 6 public resolvers have answered the control name a.root-servers.net (the rest failed it or have no series), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP and TCP 53 egress from the nodes through the NAT gateways."
     }
   }
 }

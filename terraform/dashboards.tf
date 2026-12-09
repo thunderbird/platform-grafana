@@ -194,6 +194,14 @@ resource "grafana_dashboard" "thundermail_migration_cutover" {
   overwrite   = true
 }
 
+# Public resolver DNS checks (PE-Routing#40): blackbox-exporter on mzla-eks-shared01,
+# job="public-dns". file() like the Legacy Services dashboard below: the JSON carries the
+# VictoriaMetrics datasource UID and Grafana-side ${resolver}, nothing for Terraform to fill in.
+resource "grafana_dashboard" "thundermail_public_dns" {
+  folder      = grafana_folder.thundermail.id
+  config_json = file("${path.module}/dashboards/thundermail/public-dns.json")
+}
+
 # Legacy Services dashboards
 #
 # Accounts is the first tenant of this folder; see the header comment on

@@ -195,25 +195,11 @@ resource "grafana_dashboard" "thundermail_migration_cutover" {
 }
 
 # Public resolver DNS checks (PE-Routing#40): blackbox-exporter on mzla-eks-shared01,
-# job="public-dns". file() like the Legacy Services dashboard below: the JSON carries the
+# job="public-dns". file() rather than templatefile(): the JSON carries the
 # VictoriaMetrics datasource UID and Grafana-side ${resolver}, nothing for Terraform to fill in.
 resource "grafana_dashboard" "thundermail_public_dns" {
   folder      = grafana_folder.thundermail.id
   config_json = file("${path.module}/dashboards/thundermail/public-dns.json")
-}
-
-# Legacy Services dashboards
-#
-# Accounts is the first tenant of this folder; see the header comment on
-# grafana_folder.legacy_services in folders.tf. This dashboard queries VictoriaMetrics
-# via the same pre-existing, unmanaged datasource UID used elsewhere in this repo
-# (P4169E866C3094E38), so it follows the discourse/kubernetes/victoriametrics precedent
-# of file() rather than the appointment/send templatefile() pattern (there is nothing here
-# that needs Terraform-side templating). The source JSON shipped with zero datasource
-# keys; they were injected into every panel and target when this file was copied in.
-resource "grafana_dashboard" "accounts_celery_flower" {
-  folder      = grafana_folder.legacy_services.id
-  config_json = file("${path.module}/dashboards/legacy-services/accounts-celery-flower.json")
 }
 
 # AMO dashboards (thunderbird/addons-server#405)

@@ -58,18 +58,18 @@ locals {
       # More than half of the resolvers that are up fail the same name, and at least 3 are up:
       # the problem is our record or our authoritative DNS (Cloudflare), not a resolver.
       expr    = "${local.public_dns_majority_fail} and on () (${local.public_dns_up} >= 3)"
-      for     = "5m"
+      for     = "15m"
       summary = "A Thundermail DNS name fails on most public resolvers"
-      detail  = "For 5 minutes more than half of the public resolvers that answer the control name have failed the blackbox check {{ $labels.module }}, with at least 3 of the 6 answering the control. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. Reproduce against a few of the resolvers, for example dig @9.9.9.9 <name> <type>, then @8.8.8.8 and @1.1.1.1, ${local.public_dns_dig_types}. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules require every MX to be mail.thundermail.com."
+      detail  = "For 15 minutes more than half of the public resolvers that answer the control name have failed the blackbox check {{ $labels.module }}, with at least 3 of the 6 answering the control. The record or the zone is broken at the source: check the record in the Cloudflare dashboard (thundermail.com and tb.pro are on Cloudflare DNS), recent DNS changes, and for A checks the ELB or CloudFront name the CNAME points at. Reproduce against a few of the resolvers, for example dig @9.9.9.9 <name> <type>, then @8.8.8.8 and @1.1.1.1, ${local.public_dns_dig_types}. If the MX check fails, check whether the MX was changed on purpose: the dns_*_mx modules require every MX to be mail.thundermail.com."
     }
     PublicDnsProbesBlind = {
       # Counts resolvers whose control passes, so a failing control and a missing series both
       # count against it: 5 of 6 series gone with one healthy still fires. Same threshold of 3
       # that ThundermailNameFailsOnMostPublicResolvers needs to say anything.
       expr    = "3 - (${local.public_dns_up} or vector(0)) > 0"
-      for     = "5m"
+      for     = "15m"
       summary = "Public resolver DNS checks are not working"
-      detail  = "For 5 minutes fewer than 3 of the 6 public resolvers have answered the control name a.root-servers.net (the rest failed it or have had no sample for 11 minutes), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP and TCP 53 egress from the nodes through the NAT gateways."
+      detail  = "For 15 minutes fewer than 3 of the 6 public resolvers have answered the control name a.root-servers.net (the rest failed it or have had no sample for 11 minutes), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP and TCP 53 egress from the nodes through the NAT gateways."
     }
   }
 }

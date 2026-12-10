@@ -32,8 +32,8 @@
 
 locals {
   public_dns_selector = "job=\"public-dns\", cluster=\"mzla-eks-shared01\", source=\"\""
-  public_dns_names    = "probe_success{${local.public_dns_selector}, module!=\"dns_control_root_servers_a\"}"
-  public_dns_control  = "probe_success{${local.public_dns_selector}, module=\"dns_control_root_servers_a\"}"
+  public_dns_names    = "last_over_time(probe_success{${local.public_dns_selector}, module!=\"dns_control_root_servers_a\"}[11m])"
+  public_dns_control  = "last_over_time(probe_success{${local.public_dns_selector}, module=\"dns_control_root_servers_a\"}[11m])"
 
   # Resolvers up: resolvers whose control passes, counted once each.
   public_dns_up = "count(count by (resolver) (${local.public_dns_control} == 1))"
@@ -67,9 +67,9 @@ locals {
       # count against it: 5 of 6 series gone with one healthy still fires. Same threshold of 3
       # that ThundermailNameFailsOnMostPublicResolvers needs to say anything.
       expr    = "3 - (${local.public_dns_up} or vector(0)) > 0"
-      for     = "15m"
+      for     = "5m"
       summary = "Public resolver DNS checks are not working"
-      detail  = "For 15 minutes fewer than 3 of the 6 public resolvers have answered the control name a.root-servers.net (the rest failed it or have no series), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP and TCP 53 egress from the nodes through the NAT gateways."
+      detail  = "For 5 minutes fewer than 3 of the 6 public resolvers have answered the control name a.root-servers.net (the rest failed it or have had no sample for 11 minutes), so the Thundermail public-DNS checks are blind. This is a problem with the probe, not with our DNS. On mzla-eks-shared01 check the blackbox-exporter pod in namespace monitoring, the VMScrapeConfig public-dns, and UDP and TCP 53 egress from the nodes through the NAT gateways."
     }
   }
 }

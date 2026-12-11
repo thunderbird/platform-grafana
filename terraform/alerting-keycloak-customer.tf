@@ -14,13 +14,14 @@ locals {
   keycloak_customer_job  = "${local.keycloak_customer_sel},job=\"keycloak-customer-metrics\""
   keycloak_customer_reqs = "sum(rate(http_server_requests_seconds_count{${local.keycloak_customer_job}}[5m]))"
 
-  # One series per StatefulSet or Deployment that wants replicas, valued at its available count.
+  # One series per StatefulSet or Deployment: available replicas, plus 1 when it is scaled to zero
+  # on purpose.
   keycloak_customer_workloads = join(" or ", [
     for kind, m in {
       statefulset = { available = "kube_statefulset_status_replicas_available", spec = "kube_statefulset_replicas" }
       deployment  = { available = "kube_deployment_status_replicas_available", spec = "kube_deployment_spec_replicas" }
     } :
-    "(max by (workload) (label_replace(${m.available}{${local.keycloak_customer_sel}}, \"workload\", \"$1\", \"${kind}\", \"(.+)\")) and on (workload) (max by (workload) (label_replace(${m.spec}{${local.keycloak_customer_sel}}, \"workload\", \"$1\", \"${kind}\", \"(.+)\")) > 0))"
+    "(max by (workload) (label_replace(${m.available}{${local.keycloak_customer_sel}}, \"workload\", \"$1\", \"${kind}\", \"(.+)\")) + on (workload) (max by (workload) (label_replace(${m.spec}{${local.keycloak_customer_sel}}, \"workload\", \"$1\", \"${kind}\", \"(.+)\")) == bool 0))"
   ])
 
   keycloak_customer_triage = "Check `kubectl -n keycloak-customer get pods,events` and the pod logs on mzla-eks-tb-prod01, then the database connection (shared Neon) in the startup log. Sign-in to accounts.tb.pro and Thundermail fails while this fires."
@@ -32,7 +33,7 @@ locals {
       lt        = true
       for       = "2m"
       summary   = "All Keycloak-customer replicas on tb-prod are down"
-      detail    = "No Keycloak-customer metrics target in namespace keycloak-customer on mzla-eks-tb-prod01 has been up for 2 minutes. auth.tb.pro cannot sign anyone in. ${local.keycloak_customer_triage}"
+      detail    = "No Keycloak-customer metrics target in namespace keycloak-customer on mzla-eks-tb-prod01 has been up for 2 minutes, so auth.tb.pro is probably not signing anyone in. If KeycloakCustomerWorkloadUnavailable is not firing, the pods are Ready and only the scrape is failing; if ThundermailProdStalwartScrapeDown fires too, suspect vmagent in namespace monitoring on tb-prod. ${local.keycloak_customer_triage}"
     }
     KeycloakCustomerHigh5xxRate = {
       # Below 0.5 req/s the ratio is too noisy to page on; the rule then reads 0.
@@ -48,8 +49,8 @@ locals {
       threshold = 1
       lt        = true
       for       = "5m"
-      summary   = "A Keycloak-customer workload on tb-prod has 0 available replicas"
-      detail    = "{{ if $labels.workload }}{{ $labels.workload }} in namespace keycloak-customer on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes.{{ else }}The query returned nothing: kube-state-metrics on tb-prod is not reaching VictoriaMetrics, so Keycloak-customer availability is unknown.{{ end }} ${local.keycloak_customer_triage}"
+      summary   = "{{ if $labels.workload }}A Keycloak-customer workload on tb-prod has 0 available replicas{{ else }}Keycloak-customer availability on tb-prod is unknown: no kube-state-metrics data{{ end }}"
+      detail    = "{{ if $labels.workload }}{{ $labels.workload }} in namespace keycloak-customer on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. ${local.keycloak_customer_triage}{{ else }}The query returned nothing or failed, so Keycloak-customer availability is unknown. Check kube-state-metrics and vmagent in namespace monitoring on tb-prod.{{ end }}"
     }
   }
 }

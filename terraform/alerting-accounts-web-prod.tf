@@ -9,8 +9,10 @@
 #     if the accounts Ingress or Service is recreated. The healthy-hosts rule then reads no data and
 #     pages, which is the signal to update the names below.
 #   - CloudWatch publishes HTTPCode_Target_5XX_Count only for minutes that had a 5xx. With none in
-#     the window the 5xx rule has no data, which is its healthy state, so it keeps no_data_state OK.
+#     the window the 5xx rule reads 0 or has no data, both healthy, so it keeps no_data_state OK.
 #     The healthy-hosts rule covers the ALB metrics going missing.
+#   - The ALB rules use exec_err_state KeepLast, so a transient CloudWatch or STS error does not
+#     page. A persistent error shows as rule health Error in Grafana instead.
 #   - Summaries carry no labels: the page route groups by alertname, and PagerDuty titles use
 #     CommonAnnotations.summary, which is empty when two instances disagree.
 
@@ -22,7 +24,7 @@ locals {
     TargetGroup  = "targetgroup/k8s-accounts-accounts-1c46a97f6e/2910c4ffc222130d"
   }
 
-  accounts_web_triage = "Check `kubectl -n accounts get pods,events` and `kubectl -n accounts logs --previous` for accounts-web on mzla-eks-tb-prod01. If Keycloak-customer alerts are firing too, start there."
+  accounts_web_triage = "Check `kubectl -n accounts get pods,events` and `kubectl -n accounts logs deploy/accounts-web --previous` on mzla-eks-tb-prod01. If Keycloak-customer alerts are firing too, start there."
 }
 
 resource "grafana_rule_group" "accounts_web_prod" {
@@ -43,13 +45,13 @@ resource "grafana_rule_group" "accounts_web_prod" {
       service  = "accounts"
     }
     annotations = {
-      summary     = "An Accounts Deployment on tb-prod has 0 available replicas"
-      description = "{{ if $labels.deployment }}Deployment {{ $labels.deployment }} in namespace accounts on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. accounts.tb.pro is down.{{ else }}The query returned nothing: kube-state-metrics on tb-prod is not reaching VictoriaMetrics, so Accounts availability is unknown.{{ end }} ${local.accounts_web_triage} A deliberate scale to zero does not match."
+      summary     = "{{ if $labels.deployment }}An Accounts Deployment on tb-prod has 0 available replicas{{ else }}Accounts availability on tb-prod is unknown: no kube-state-metrics data{{ end }}"
+      description = "{{ if $labels.deployment }}Deployment {{ $labels.deployment }} in namespace accounts on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. accounts.tb.pro is down. ${local.accounts_web_triage} A deliberate scale to zero does not match.{{ else }}The query returned nothing or failed, so Accounts availability is unknown. Check kube-state-metrics and vmagent in namespace monitoring on tb-prod.{{ end }}"
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
     }
 
-    # One series per Deployment that wants replicas, valued at its available count, so an empty
-    # result means kube-state-metrics is gone rather than all healthy.
+    # One series per Deployment: available replicas, plus 1 when it is scaled to zero on purpose.
+    # An empty result means kube-state-metrics is gone, not that everything is healthy.
     data {
       ref_id         = "A"
       datasource_uid = var.prometheus_datasource_uid
@@ -60,7 +62,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "max by (deployment) (kube_deployment_status_replicas_available{${local.accounts_web_prod_sel}}) and on (deployment) (max by (deployment) (kube_deployment_spec_replicas{${local.accounts_web_prod_sel}}) > 0)"
+        expr          = "max by (deployment) (kube_deployment_status_replicas_available{${local.accounts_web_prod_sel}}) + on (deployment) (max by (deployment) (kube_deployment_spec_replicas{${local.accounts_web_prod_sel}}) == bool 0)"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -109,7 +111,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     condition      = "C"
     for            = "5m"
     no_data_state  = "Alerting"
-    exec_err_state = "Error"
+    exec_err_state = "KeepLast"
     labels = {
       severity = "page"
       cluster  = "mzla-eks-tb-prod01"
@@ -117,7 +119,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     }
     annotations = {
       summary     = "The Accounts ALB on tb-prod has no healthy targets"
-      description = "The accounts.tb.pro load balancer has had no healthy target for 5 minutes, so every request gets a 502 or 503. ${local.accounts_web_triage} If the pods are Ready, check the target group health checks in the tb-prod account (689951664252). No data here means the ALB or target group was replaced; update the names in alerting-accounts-web-prod.tf."
+      description = "The accounts.tb.pro load balancer has had no healthy target for 5 minutes. With no registered targets every request gets a 503. ${local.accounts_web_triage} If the pods are Ready but failing the ALB health check, the ALB fails open and still sends them traffic, so check the target group health check path and port in the tb-prod account (689951664252). No data here means the ALB or target group was replaced; update the names in alerting-accounts-web-prod.tf."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
     }
 
@@ -190,7 +192,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     condition      = "F"
     for            = "5m"
     no_data_state  = "OK"
-    exec_err_state = "Error"
+    exec_err_state = "KeepLast"
     labels = {
       severity = "page"
       cluster  = "mzla-eks-tb-prod01"
@@ -198,7 +200,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     }
     annotations = {
       summary     = "Accounts on tb-prod is answering more than 5% of requests with a 5xx"
-      description = "accounts-web behind the accounts.tb.pro load balancer returned a 5xx for more than 5% of requests over 10 minutes, and has kept doing so for 5 minutes. ${local.accounts_web_triage} Also check the database and Redis, and whether a deploy just rolled out."
+      description = "accounts-web behind the accounts.tb.pro load balancer returned a 5xx for more than 5% of requests over 10 minutes ({{ $values.C.Value }} of {{ $values.D.Value }} now), and has kept doing so for 5 minutes. ${local.accounts_web_triage} Also check the database and Redis, and whether a deploy just rolled out."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
     }
 
@@ -262,6 +264,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
         type       = "reduce"
         expression = "A"
         reducer    = "sum"
+        settings   = { mode = "dropNN" }
         datasource = { type = "__expr__", uid = "__expr__" }
       })
     }
@@ -277,6 +280,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
         type       = "reduce"
         expression = "B"
         reducer    = "sum"
+        settings   = { mode = "dropNN" }
         datasource = { type = "__expr__", uid = "__expr__" }
       })
     }

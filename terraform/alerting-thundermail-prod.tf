@@ -40,6 +40,8 @@ locals {
     }
     ThundermailProdClusterCoordinatorNotRunning = {
       severity = "page"
+      # The 29-day scan occasionally times out. KeepLast stops one failed evaluation from paging.
+      exec_err = "KeepLast"
       # Pods that logged in the last 10m whose latest server.startup has no cluster.startup after it.
       # Latest, not any: a container restart keeps the pod name. The two lines come from the same
       # thread at boot, in this order. 29d because VictoriaLogs keeps 30d. A pod whose startup is older
@@ -51,7 +53,7 @@ locals {
       threshold = 0
       for       = "15m"
       summary   = "A Stalwart pod on tb-prod is running without the cluster coordinator"
-      detail    = "Pod {{ $labels.pod }} on tb-prod did not log cluster.startup at its last start. It does not receive directory changes made through another pod, so aliases, domains and accounts can differ between pods. The coordinator only starts at boot: check the Coordinator setting, then restart the pods one at a time and look for cluster.startup, cluster.publisher-start and cluster.subscriber-start in each startup log."
+      detail    = "Pod {{ $labels.pod }} on tb-prod did not log cluster.startup at its last start. It does not receive directory changes made through another pod, so aliases, domains and accounts can differ between pods. Mail keeps flowing; the risk is a directory change made on one pod not reaching the other. The coordinator only starts at boot: check the Coordinator setting, then restart the pods one at a time and look for cluster.startup, cluster.publisher-start and cluster.subscriber-start in each startup log. Restart at night only if a recent alias, domain or account change is failing for users."
     }
   }
 
@@ -75,19 +77,19 @@ locals {
       for       = "10m"
       no_data   = "Alerting"
       summary   = "No Stalwart pod on tb-prod is being scraped"
-      detail    = "No Stalwart metrics target on tb-prod has been up for 10 minutes. Either Stalwart is down or its metrics endpoint is off (Stalwart disables it when the stalwart-metrics-scrape Secret does not resolve). The cluster error rule cannot fire while this is firing."
+      detail    = "No Stalwart metrics target on tb-prod has been up for 10 minutes. Either Stalwart is down or its metrics endpoint is off (Stalwart disables it when the stalwart-metrics-scrape Secret does not resolve). The cluster error rule cannot fire while this is firing. If KeycloakCustomerAllReplicasDown fires at the same time, suspect vmagent in namespace monitoring on tb-prod first."
     }
     ThundermailProdDeploymentUnavailable = {
       severity = "page"
-      # One series per Deployment that wants replicas, valued at its available count, so an empty
-      # result means kube-state-metrics is gone rather than all healthy.
-      expr      = "max by (deployment) (kube_deployment_status_replicas_available{cluster=\"mzla-eks-tb-prod01\",namespace=\"thundermail\"}) and on (deployment) (max by (deployment) (kube_deployment_spec_replicas{cluster=\"mzla-eks-tb-prod01\",namespace=\"thundermail\"}) > 0)"
+      # One series per Deployment: available replicas, plus 1 when it is scaled to zero on purpose.
+      # An empty result means kube-state-metrics is gone, not that everything is healthy.
+      expr      = "max by (deployment) (kube_deployment_status_replicas_available{cluster=\"mzla-eks-tb-prod01\",namespace=\"thundermail\"}) + on (deployment) (max by (deployment) (kube_deployment_spec_replicas{cluster=\"mzla-eks-tb-prod01\",namespace=\"thundermail\"}) == bool 0)"
       threshold = 1
       lt        = true
       for       = "5m"
       no_data   = "Alerting"
-      summary   = "A thundermail Deployment on tb-prod has 0 available replicas"
-      detail    = "Deployment {{ $labels.deployment }} in namespace thundermail on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. Mail is down. Check pod events and container logs; a deliberate scale to zero does not match. With no Deployment label, the query returned nothing: kube-state-metrics on tb-prod is not reaching VictoriaMetrics."
+      summary   = "{{ if $labels.deployment }}A thundermail Deployment on tb-prod has 0 available replicas{{ else }}Thundermail availability on tb-prod is unknown: no kube-state-metrics data{{ end }}"
+      detail    = "{{ if $labels.deployment }}Deployment {{ $labels.deployment }} in namespace thundermail on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. Mail is down. Check `kubectl -n thundermail get pods,events` and the container logs. A deliberate scale to zero does not match.{{ else }}The query returned nothing or failed, so Thundermail availability is unknown. Check kube-state-metrics and vmagent in namespace monitoring on tb-prod.{{ end }}"
     }
   }
 }
@@ -105,7 +107,7 @@ resource "grafana_rule_group" "thundermail_prod_logs" {
       condition      = "C"
       for            = rule.value.for
       no_data_state  = "OK"
-      exec_err_state = "Error"
+      exec_err_state = lookup(rule.value, "exec_err", "Error")
       labels = {
         severity = rule.value.severity
         cluster  = "mzla-eks-tb-prod01"

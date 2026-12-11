@@ -1,9 +1,7 @@
-# The appointment and send namespaces are excluded because Appointment and Send never page
-# (platform-infrastructure#1936).
 locals {
   prod_container_group               = "prod-containers"
   prod_container_clusters            = ["mzla-eks-tb-prod01", "mzla-eks-workloads01"]
-  prod_container_excluded_namespaces = ["aaq-scraper", "appointment", "bamboohr-.+", "coding-agent", "default", "send", "thundermail", ".+-(dev|stage|staging|rehearsal)"]
+  prod_container_excluded_namespaces = ["aaq-scraper", "bamboohr-.+", "coding-agent", "default", "thundermail", ".+-(dev|stage|staging|rehearsal)"]
 
   prod_container_selector  = "cluster=~\"${join("|", local.prod_container_clusters)}\",namespace!~\"${join("|", local.prod_container_excluded_namespaces)}\""
   prod_container_by        = "max by (cluster, namespace, pod, container)"
@@ -25,6 +23,9 @@ locals {
   prod_container_kubectl     = "On {{ $labels.cluster }}: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous, and kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}."
   prod_container_dashboard   = "${var.grafana_url}/d/k8s-pod-container-resources?var-cluster={{ $labels.cluster }}&var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}&from=now-6h&to=now"
   prod_container_failed      = "A prod-containers alert rule returned an error or no data"
+
+  # Appointment and Send never page (platform-infrastructure#1936): their page alerts go out as warnings.
+  prod_container_page_severity = "{{ if or (eq $labels.namespace \"appointment\") (eq $labels.namespace \"send\") }}warning{{ else }}page{{ end }}"
 
   prod_container_rules = {
     KubeContainerOOMKilledProd = {
@@ -77,7 +78,7 @@ resource "grafana_rule_group" "prod_containers" {
       no_data_state  = rule.value.no_data
       exec_err_state = "Error"
       labels = {
-        severity    = rule.value.severity
+        severity    = rule.value.severity == "page" ? local.prod_container_page_severity : rule.value.severity
         service     = "kubernetes"
         alert_group = local.prod_container_group
       }

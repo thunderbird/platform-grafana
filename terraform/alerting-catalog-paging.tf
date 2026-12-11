@@ -1232,9 +1232,9 @@ resource "grafana_rule_group" "catalog_argocd" {
     # The name!~ regex is anchored implicitly by Prometheus (full-string match), so
     # these exclude exactly those apps, not substrings.
     # tb-dev and tb-stage apps are excluded and handled by the warning-only TbDev and
-    # TbStage rules below. Of the tb-prod apps only tb-prod-thundermail, tb-prod-accounts
+    # TbStage rules below. Of the tb-prod-* apps only tb-prod-thundermail, tb-prod-accounts
     # and tb-prod-keycloak-customer page (second selector, platform-infrastructure#633 and
-    # #1936); every other tb-prod app goes to the warning-only TbProd rule. ArgoCD runs on
+    # #1936); every other tb-prod-* app, in any project, goes to the warning-only TbProd rule. ArgoCD runs on
     # shared01 but manages apps across all clusters, so this cluster="mzla-eks-shared01"
     # selector matches every destination.
     data {
@@ -1247,7 +1247,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper|${local.argocd_appointment_send_apps}\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"}) or sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_tb_prod_paging_apps}\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper|tb-prod-.*|${local.argocd_appointment_send_apps}\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"}) or sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_tb_prod_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -1369,7 +1369,9 @@ resource "grafana_rule_group" "catalog_argocd" {
   }
 
   # --- App Degraded on tb-prod: warning-only (Slack, no page) ---
-  # Every tb-prod app except the three that page through ArgoCDApplicationDegraded:
+  # Every tb-prod-* app (all apps in tb-prod* projects, plus tb-prod-app-of-apps and
+  # tb-prod-kargo-apps in project platform) except the three that page through
+  # ArgoCDApplicationDegraded:
   # Appointment (never pages, and not live in tb-prod yet), and the platform add-ons
   # (cert-manager, ESO, the LB controller and so on) until tb-prod platform paging lands.
   rule {
@@ -1399,7 +1401,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",project=~\"tb-prod.*\",name!~\"${local.argocd_tb_prod_paging_apps}\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"tb-prod-.*\",name!~\"${local.argocd_tb_prod_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -1832,7 +1834,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       service  = "argocd"
     }
     annotations = {
-      summary     = "ArgoCD application {{ $labels.name }} is Degraded"
+      summary     = "An Appointment or Send Kargo app is Degraded in ArgoCD"
       description = "ArgoCD application {{ $labels.name }} has been health_status=Degraded for 15m. Appointment and Send do not page, so this is warning-only (Slack). Check the app in ArgoCD and the Kargo project it manages."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/80"
     }

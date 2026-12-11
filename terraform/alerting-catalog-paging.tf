@@ -1187,6 +1187,7 @@ resource "grafana_rule_group" "catalog_teleport" {
 locals {
   # Full-string regexes on argocd_app_info's name label.
   argocd_tb_prod_paging_apps   = "tb-prod-(thundermail|accounts|keycloak-customer)"
+  argocd_tb_prod_silenced_apps = "tb-prod-appointment"
   argocd_appointment_send_apps = "kargo-tb-(appointment|send)"
 }
 
@@ -1370,10 +1371,10 @@ resource "grafana_rule_group" "catalog_argocd" {
 
   # --- App Degraded on tb-prod: warning-only (Slack, no page) ---
   # Every tb-prod-* app (all apps in tb-prod* projects, plus tb-prod-app-of-apps and
-  # tb-prod-kargo-apps in project platform) except the three that page through
-  # ArgoCDApplicationDegraded:
-  # Appointment (never pages, and not live in tb-prod yet), and the platform add-ons
-  # (cert-manager, ESO, the LB controller and so on) until tb-prod platform paging lands.
+  # tb-prod-kargo-apps in project platform), except the three that page through
+  # ArgoCDApplicationDegraded and tb-prod-appointment. Appointment is not deployed to
+  # tb-prod yet, so its app stays Degraded; drop it from argocd_tb_prod_silenced_apps once
+  # Appointment ships there (owner decision, platform-infrastructure#1936).
   rule {
     name           = "ArgoCDApplicationDegradedTbProd"
     condition      = "C"
@@ -1401,7 +1402,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"tb-prod-.*\",name!~\"${local.argocd_tb_prod_paging_apps}\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"tb-prod-.*\",name!~\"${local.argocd_tb_prod_paging_apps}|${local.argocd_tb_prod_silenced_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200

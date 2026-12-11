@@ -25,7 +25,10 @@ locals {
   prod_container_failed      = "A prod-containers alert rule returned an error or no data"
 
   # Appointment and Send never page (platform-infrastructure#1936): their page alerts go out as warnings.
-  prod_container_page_severity = "{{ if or (eq $labels.namespace \"appointment\") (eq $labels.namespace \"send\") }}warning{{ else }}page{{ end }}"
+  # So do Accounts and Keycloak-customer on tb-prod: one pod crashing or OOMKilled while another
+  # serves is a warning there, and the replica and KubePodCrashLoopingUnavailableTbProd rules page
+  # when none is left.
+  prod_container_page_severity = "{{ if or (eq $labels.namespace \"appointment\") (eq $labels.namespace \"send\") (and (eq $labels.cluster \"mzla-eks-tb-prod01\") (or (eq $labels.namespace \"accounts\") (eq $labels.namespace \"keycloak-customer\"))) }}warning{{ else }}page{{ end }}"
 
   prod_container_rules = {
     KubeContainerOOMKilledProd = {

@@ -4,19 +4,26 @@
   "image": "mcr.microsoft.com/devcontainers/base:noble",
   "features": {
     "ghcr.io/devcontainers/features/aws-cli:1": {
-      "version": "2.34.13"
-    },
-    "ghcr.io/devcontainers/features/github-cli:1": {
-      "version": "2.88.1"
+      "version": "2.34.54"
     },
     "ghcr.io/devcontainers/features/terraform:1": {
-      "version": "1.14.2",
-      "tflint": "0.57.0"
+      "version": "1.15.8",
+      "tflint": "0.66.0",
+      "terragrunt": "none"
     },
     "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.13"
+      "version": "3.13.13",
+      "toolsToInstall": "checkov==3.2.506"
     }
   },
-  "postCreateCommand": "pip install checkov",
+  "initializeCommand": "mkdir -p \"${localEnv:HOME}/.aws/sso/cache\" \"${localEnv:HOME}/.aws/cli/cache\"",
+  "mounts": [
+    "source=${localEnv:HOME}/.aws,target=/home/vscode/.aws,type=bind,readonly",
+    "source=${localEnv:HOME}/.aws/sso/cache,target=/home/vscode/.aws/sso/cache,type=bind",
+    "source=${localEnv:HOME}/.aws/cli/cache,target=/home/vscode/.aws/cli/cache,type=bind"
+  ],
+  "containerEnv": {
+    "AWS_PROFILE": "mzla-shared"
+  },
   "remoteUser": "vscode"
 }

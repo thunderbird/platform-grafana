@@ -18,7 +18,13 @@ variable "prometheus_datasource_uid" {
 # see the checklist in that file's header.
 
 variable "appointment_distribution_id" {
-  description = "CloudFront distribution ID for the tb-dev appointment edge (created by platform-infrastructure PR #844). Also seeds the Distribution picker's default and filter regex on the cloudfront-edge dashboard. Empty string disables the CloudFront and viewer-cert rule groups."
+  description = "CloudFront distribution ID for the tb-dev appointment edge (created by platform-infrastructure PR #844). Also seeds the Distribution picker's default and filter regex on the cloudfront-edge and appointment overview dashboards. Empty string disables the CloudFront and viewer-cert rule groups."
+  type        = string
+  default     = ""
+}
+
+variable "appointment_stage_distribution_id" {
+  description = "CloudFront distribution ID for the tb-stage appointment edge (appointment.stage-thundermail.com). Only filters the Distribution picker on the appointment overview dashboard; no alert rules use it."
   type        = string
   default     = ""
 }

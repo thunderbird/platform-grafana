@@ -161,6 +161,21 @@ resource "grafana_dashboard" "appointment_cloudfront_edge" {
   })
 }
 
+# Overview across tb-dev, tb-stage and tb-prod. Grafana-side $env picks the cluster and,
+# through the hidden $cw datasource variable, the cross-account CloudWatch datasource, so
+# no CloudWatch uid is templated in. VictoriaLogs is Helm-provisioned with its own uid.
+# mzla-tb-stage-grafana-cloudwatch grants cloudwatch:GetMetricData and ListMetrics
+# today, so the tb-stage ALB and CloudFront rows load. thundermail_stage_metrics_iam_granted
+# predates that grant and only gates the Thundermail stage NLB rule.
+resource "grafana_dashboard" "appointment_overview" {
+  folder = grafana_folder.appointment.id
+  config_json = templatefile("${path.module}/dashboards/appointment/overview.json.tftpl", {
+    victorialogs_uid                  = data.grafana_data_source.victorialogs.uid
+    appointment_distribution_id       = var.appointment_distribution_id
+    appointment_stage_distribution_id = var.appointment_stage_distribution_id
+  })
+}
+
 # Send dashboards
 #
 # Same shape as the appointment dashboard above (see its header for why the datasource

@@ -24,6 +24,9 @@ locals {
   prod_container_dashboard   = "${var.grafana_url}/d/k8s-pod-container-resources?var-cluster={{ $labels.cluster }}&var-namespace={{ $labels.namespace }}&var-pod={{ $labels.pod }}&from=now-6h&to=now"
   prod_container_failed      = "A prod-containers alert rule returned an error or no data"
 
+  # Appointment and Send never page (platform-infrastructure#1936): their page alerts go out as warnings.
+  prod_container_page_severity = "{{ if or (eq $labels.namespace \"appointment\") (eq $labels.namespace \"send\") }}warning{{ else }}page{{ end }}"
+
   prod_container_rules = {
     KubeContainerOOMKilledProd = {
       severity = "page"
@@ -75,7 +78,7 @@ resource "grafana_rule_group" "prod_containers" {
       no_data_state  = rule.value.no_data
       exec_err_state = "Error"
       labels = {
-        severity    = rule.value.severity
+        severity    = rule.value.severity == "page" ? local.prod_container_page_severity : rule.value.severity
         service     = "kubernetes"
         alert_group = local.prod_container_group
       }

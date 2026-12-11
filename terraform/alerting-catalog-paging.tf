@@ -1184,6 +1184,12 @@ resource "grafana_rule_group" "catalog_teleport" {
 # ArgoCD. argocd_app_info confirmed scraped; up carries `container`
 # (application-controller / repo-server / ...), NOT app_kubernetes_io_component.
 # ---------------------------------------------------------------------------
+locals {
+  # Full-string regexes on argocd_app_info's name label.
+  argocd_tb_prod_paging_apps   = "tb-prod-(thundermail|accounts|keycloak-customer)"
+  argocd_appointment_send_apps = "kargo-tb-(appointment|send)"
+}
+
 resource "grafana_rule_group" "catalog_argocd" {
   name               = "catalog-argocd-paging"
   folder_uid         = grafana_folder.argocd.uid
@@ -1203,7 +1209,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       service  = "argocd"
     }
     annotations = {
-      summary     = "ArgoCD application {{ $labels.name }} is Degraded on shared01"
+      summary     = "ArgoCD application {{ $labels.name }} is Degraded"
       description = "ArgoCD application {{ $labels.name }} has been health_status=Degraded for 15m — a tracked resource failed its runtime health check (crash-loop, failed readiness, stuck PVC) even if Git-synced. Sustained >15m usually means a real managed service (Traefik/Keycloak/vmauth) is broken. Matches only Degraded (excludes transient Progressing/Missing)."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/80"
     }
@@ -1220,16 +1226,17 @@ resource "grafana_rule_group" "catalog_argocd" {
     #   - aaq-scraper (hourly scrape, project=workloads). Handled by the
     #     warning-only ArgoCDApplicationDegradedAaqScraper rule below, so degradation
     #     still surfaces in Slack rather than disappearing.
+    # Appointment and Send never page (owner decision, platform-infrastructure#1936):
+    # kargo-tb-appointment and kargo-tb-send are excluded here and go to
+    # ArgoCDApplicationDegradedAppointmentSend below.
     # The name!~ regex is anchored implicitly by Prometheus (full-string match), so
-    # these exclude exactly those two apps, not substrings.
-    # tb-dev, tb-prod and tb-stage apps (project=~"tb-dev.*" / "tb-prod.*" /
-    # "tb-stage.*") are excluded here and handled by the warning-only
-    # ArgoCDApplicationDegradedTbDev / ArgoCDApplicationDegradedTbProd /
-    # ArgoCDApplicationDegradedTbStage rules below (-> Slack, no page). tb-prod paging
-    # is PAUSED for now (recurring thundermail nginx CrashLoopBackOff); revert by
-    # dropping project!~"tb-prod.*" here and deleting the TbProd rule. ArgoCD runs on
+    # these exclude exactly those apps, not substrings.
+    # tb-dev and tb-stage apps are excluded and handled by the warning-only TbDev and
+    # TbStage rules below. Of the tb-prod apps only tb-prod-thundermail, tb-prod-accounts
+    # and tb-prod-keycloak-customer page (second selector, platform-infrastructure#633 and
+    # #1936); every other tb-prod app goes to the warning-only TbProd rule. ArgoCD runs on
     # shared01 but manages apps across all clusters, so this cluster="mzla-eks-shared01"
-    # selector matches every destination; only shared + workloads still page.
+    # selector matches every destination.
     data {
       ref_id         = "A"
       datasource_uid = var.prometheus_datasource_uid
@@ -1240,7 +1247,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper|${local.argocd_appointment_send_apps}\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"}) or sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_tb_prod_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -1361,14 +1368,10 @@ resource "grafana_rule_group" "catalog_argocd" {
     }
   }
 
-  # --- App Degraded on tb-prod: warning-only (Slack, no page) — TEMPORARY ---
-  # tb-prod paging is paused for now due to a recurring thundermail nginx
-  # CrashLoopBackOff that was waking on-call. Same detection as
-  # ArgoCDApplicationDegraded, scoped to tb-prod-destined apps (project=~"tb-prod.*",
-  # all deploy to mzla-eks-tb-prod01), severity=warning -> low-urgency PD -> Slack.
-  # RE-ENABLE once live services are cut over: delete this rule and drop
-  # project!~"tb-prod.*" from the ArgoCDApplicationDegraded query above
-  # (tracked in thunderbird/platform-infrastructure).
+  # --- App Degraded on tb-prod: warning-only (Slack, no page) ---
+  # Every tb-prod app except the three that page through ArgoCDApplicationDegraded:
+  # Appointment (never pages, and not live in tb-prod yet), and the platform add-ons
+  # (cert-manager, ESO, the LB controller and so on) until tb-prod platform paging lands.
   rule {
     name           = "ArgoCDApplicationDegradedTbProd"
     condition      = "C"
@@ -1382,7 +1385,7 @@ resource "grafana_rule_group" "catalog_argocd" {
     }
     annotations = {
       summary     = "ArgoCD application {{ $labels.name }} is Degraded on tb-prod"
-      description = "ArgoCD application {{ $labels.name }} (tb-prod cluster) has been health_status=Degraded for 15m. tb-prod paging is temporarily paused (warning-only, Slack), so this does NOT page on-call right now. Investigate; paging will be re-enabled after live-service cutover."
+      description = "ArgoCD application {{ $labels.name }} (tb-prod cluster) has been health_status=Degraded for 15m. Warning only (Slack): tb-prod-thundermail, tb-prod-accounts and tb-prod-keycloak-customer page through ArgoCDApplicationDegraded instead. Check the app in ArgoCD."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/80"
     }
 
@@ -1396,7 +1399,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",project=~\"tb-prod.*\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",project=~\"tb-prod.*\",name!~\"${local.argocd_tb_prod_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -1770,6 +1773,81 @@ resource "grafana_rule_group" "catalog_argocd" {
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
         expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",project=~\"tb-stage.*\"})"
+        instant       = true
+        intervalMs    = 1000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "B"
+        type       = "reduce"
+        expression = "A"
+        reducer    = "last"
+        datasource = { type = "__expr__", uid = "__expr__" }
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "B"
+        datasource = { type = "__expr__", uid = "__expr__" }
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
+          operator  = { type = "and" }
+          query     = { params = ["C"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  # --- Appointment and Send Kargo apps Degraded: warning-only (Slack, no page) ---
+  # Appointment and Send never page (owner decision, platform-infrastructure#1936). Their
+  # tb-dev, tb-stage and tb-prod apps already go to the TbDev/TbStage/TbProd warning rules;
+  # this catches the two Kargo project apps, which live in project=platform.
+  rule {
+    name           = "ArgoCDApplicationDegradedAppointmentSend"
+    condition      = "C"
+    for            = "15m"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+    labels = {
+      severity = "warning"
+      cluster  = "mzla-eks-shared01"
+      service  = "argocd"
+    }
+    annotations = {
+      summary     = "ArgoCD application {{ $labels.name }} is Degraded"
+      description = "ArgoCD application {{ $labels.name }} has been health_status=Degraded for 15m. Appointment and Send do not page, so this is warning-only (Slack). Check the app in ArgoCD and the Kargo project it manages."
+      runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/80"
+    }
+
+    data {
+      ref_id         = "A"
+      datasource_uid = var.prometheus_datasource_uid
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId         = "A"
+        datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_appointment_send_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200

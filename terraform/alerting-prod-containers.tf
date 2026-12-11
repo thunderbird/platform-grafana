@@ -1,7 +1,9 @@
+# The appointment and send namespaces are excluded because Appointment and Send never page
+# (platform-infrastructure#1936).
 locals {
   prod_container_group               = "prod-containers"
   prod_container_clusters            = ["mzla-eks-tb-prod01", "mzla-eks-workloads01"]
-  prod_container_excluded_namespaces = ["aaq-scraper", "bamboohr-.+", "coding-agent", "default", "thundermail", ".+-(dev|stage|staging|rehearsal)"]
+  prod_container_excluded_namespaces = ["aaq-scraper", "appointment", "bamboohr-.+", "coding-agent", "default", "send", "thundermail", ".+-(dev|stage|staging|rehearsal)"]
 
   prod_container_selector  = "cluster=~\"${join("|", local.prod_container_clusters)}\",namespace!~\"${join("|", local.prod_container_excluded_namespaces)}\""
   prod_container_by        = "max by (cluster, namespace, pod, container)"

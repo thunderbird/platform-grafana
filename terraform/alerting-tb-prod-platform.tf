@@ -16,13 +16,18 @@ locals {
   tb_prod_sel        = "cluster=\"${local.tb_prod_cluster}\""
   tb_prod_namespaces = "thundermail|accounts|keycloak-customer"
   tb_prod_ns_sel     = "${local.tb_prod_sel},namespace=~\"${local.tb_prod_namespaces}\""
+  # Appointment and Send never page and get no tb-prod rules (platform-infrastructure#1936).
+  tb_prod_platform_sel = "${local.tb_prod_sel},namespace!~\"appointment|send\""
 
-  # One series per pod in CrashLoopBackOff in the last 5m, with the owning Deployment, StatefulSet
-  # or Job as `workload`. ReplicaSet names lose their hash suffix.
+  # One series per pod in CrashLoopBackOff in the last 5m, with its controlling Deployment,
+  # StatefulSet or Job as `workload`. ReplicaSet names lose their hash suffix.
   tb_prod_crashlooping = { for k, ns in { all = local.tb_prod_namespaces, thundermail = "thundermail" } : k =>
-    "(max by (namespace, pod) (max_over_time(kube_pod_container_status_waiting_reason{${local.tb_prod_sel},namespace=~\"${ns}\",reason=\"CrashLoopBackOff\"}[5m]) == 1) * on (namespace, pod) group_left (workload) max by (namespace, pod, workload) (label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[a-z0-9]+\") or label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind!=\"ReplicaSet\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")))"
+    "(max by (namespace, pod) (max_over_time(kube_pod_container_status_waiting_reason{${local.tb_prod_sel},namespace=~\"${ns}\",reason=\"CrashLoopBackOff\"}[5m]) == 1) * on (namespace, pod) group_left (workload) max by (namespace, pod, workload) (label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=\"ReplicaSet\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[a-z0-9]+\") or label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=~\"StatefulSet|Job\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")))"
   }
-  tb_prod_unavailable = "(max by (namespace, workload) (label_replace(kube_deployment_status_replicas_available{${local.tb_prod_ns_sel}}, \"workload\", \"$1\", \"deployment\", \"(.+)\") or label_replace(kube_statefulset_status_replicas_available{${local.tb_prod_ns_sel}}, \"workload\", \"$1\", \"statefulset\", \"(.+)\")) == 0)"
+  # Workloads with no available replica at any point in the last 10m. The minimum keeps a crash
+  # loop whose pods pass readiness between crashes from resetting the for timer, which the 5m replica
+  # rules allow. accounts-flower is warning only (alerting-accounts-celery.tf).
+  tb_prod_unavailable = "(min by (namespace, workload) (label_replace(min_over_time(kube_deployment_status_replicas_available{${local.tb_prod_ns_sel},deployment!=\"accounts-flower\"}[10m]), \"workload\", \"$1\", \"deployment\", \"(.+)\") or label_replace(min_over_time(kube_statefulset_status_replicas_available{${local.tb_prod_ns_sel}}[10m]), \"workload\", \"$1\", \"statefulset\", \"(.+)\")) == 0)"
 
   tb_prod_crash_where = "Pod {{ $labels.pod }} (workload {{ $labels.workload }}, namespace {{ $labels.namespace }}) on ${local.tb_prod_cluster}"
   tb_prod_crash_check = "Run `kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}` and `kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} --previous`. If a rollout started it, roll back."
@@ -35,8 +40,8 @@ locals {
       expr     = "absent(up{${local.tb_prod_sel},job=\"kubelet\"})"
       for      = "10m"
       no_data  = "OK"
-      summary  = "No metrics from tb-prod for 10 minutes"
-      detail   = "VictoriaMetrics has had no kubelet `up` series from ${local.tb_prod_cluster} for 10 minutes, so every tb-prod metric rule is blind, including the Thundermail, Accounts and Keycloak-customer pages. Either the cluster is down or its vmagent has stopped remote-writing. Check the tb-prod vmagent pods in namespace monitoring and their remote-write errors, then the cluster itself (nodes, API server). Check mail.thundermail.com, accounts.tb.pro and auth.tb.pro by hand while this fires."
+      summary  = "No metrics from tb-prod"
+      detail   = "VictoriaMetrics has had no kubelet `up` series from ${local.tb_prod_cluster} for 10 to 15 minutes. Either the cluster is down or its vmagent has stopped remote-writing. This is the likely root cause of any Thundermail, Accounts or Keycloak-customer replica or scrape pages firing alongside it (they page on missing data), and the rate-based tb-prod rules cannot fire until it clears. Check the tb-prod vmagent pods in namespace monitoring and their remote-write errors, then the cluster itself (nodes, API server). Check mail.thundermail.com, accounts.tb.pro and auth.tb.pro by hand while this fires."
     }
     KubeNodeNotReadyTbProd = {
       severity = "warning"
@@ -50,7 +55,7 @@ locals {
     KubeletDownTbProd = {
       severity = "warning"
       service  = "kubernetes"
-      expr     = "count(kube_node_info{${local.tb_prod_sel}}) - (count(up{${local.tb_prod_sel},job=\"kubelet\",metrics_path=\"/metrics\"} == 1) or vector(0))"
+      expr     = "count(kube_node_info{${local.tb_prod_sel}} unless on (node) label_replace(up{${local.tb_prod_sel},job=\"kubelet\",metrics_path=\"/metrics\"} == 1, \"node\", \"$1\", \"instance\", \"(.+)\")) or vector(0)"
       for      = "10m"
       no_data  = "OK"
       summary  = "A tb-prod node has had no live kubelet scrape for 10 minutes"
@@ -59,11 +64,11 @@ locals {
     KubePersistentVolumeFillingUpTbProd = {
       severity = "page"
       service  = "kubernetes"
-      expr     = "count((kubelet_volume_stats_available_bytes{${local.tb_prod_sel}} / kubelet_volume_stats_capacity_bytes{${local.tb_prod_sel}}) < 0.05 and kubelet_volume_stats_used_bytes{${local.tb_prod_sel}} > 0) or vector(0)"
+      expr     = "(min by (namespace, persistentvolumeclaim) (kubelet_volume_stats_available_bytes{${local.tb_prod_platform_sel}} / kubelet_volume_stats_capacity_bytes{${local.tb_prod_platform_sel}}) < bool 0.05) * on (namespace, persistentvolumeclaim) (max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{${local.tb_prod_platform_sel}}) > bool 0)"
       for      = "5m"
-      no_data  = "Alerting"
+      no_data  = "OK"
       summary  = "A tb-prod PersistentVolume is under 5% free"
-      detail   = "{{ printf \"%.0f\" $values.B.Value }} PersistentVolumeClaim(s) on ${local.tb_prod_cluster} have less than 5% free space, so writes will fail soon. Find them with `kubectl get pvc -A` and the kubelet_volume_stats metrics, then expand the PVC or free space."
+      detail   = "PersistentVolumeClaim {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} on ${local.tb_prod_cluster} has had less than 5% free space for 5 minutes, so writes will fail soon. Expand the PVC or free space; `kubectl -n {{ $labels.namespace }} get pvc {{ $labels.persistentvolumeclaim }}` shows its size and storage class."
     }
     KubePodCrashLoopingUnavailableTbProd = {
       severity = "page"
@@ -72,7 +77,7 @@ locals {
       for      = "15m"
       no_data  = "OK"
       summary  = "A Thundermail, Accounts or Keycloak-customer pod on tb-prod is crash looping with no replica available"
-      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes and its workload has no available replica, so the service is down. ${local.tb_prod_crash_check}"
+      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes, and its workload has had no available replica at some point in the last 10 minutes, so the service is down or flapping. The workload's replica rule may have paged already. ${local.tb_prod_crash_check}"
     }
     KubePodCrashLoopingTbProd = {
       # Accounts and Keycloak-customer get this from KubeContainerCrashLoopingProd, which excludes
@@ -83,12 +88,12 @@ locals {
       for      = "15m"
       no_data  = "OK"
       summary  = "A Thundermail pod on tb-prod is crash looping while other replicas serve"
-      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes. Another replica is still available, or it belongs to a Job. ${local.tb_prod_crash_check}"
+      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes. Another replica has stayed available, or it belongs to a Job. ${local.tb_prod_crash_check}"
     }
     CertManagerCertificateNotReadyTbProd = {
       severity = "warning"
       service  = "cert-manager"
-      expr     = "max by (namespace, name) (certmanager_certificate_ready_status{${local.tb_prod_sel},condition=\"True\"}) == bool 0"
+      expr     = "max by (namespace, name) (certmanager_certificate_ready_status{${local.tb_prod_platform_sel},condition=\"True\"}) == bool 0"
       for      = "1h"
       no_data  = "OK"
       summary  = "A cert-manager Certificate on tb-prod has not been Ready for 1 hour"
@@ -192,7 +197,8 @@ resource "grafana_rule_group" "tb_prod_platform_logs" {
     condition = "C"
     for       = "30m"
     # No error lines is the healthy result.
-    no_data_state  = "OK"
+    no_data_state = "OK"
+    # A VictoriaLogs timeout keeps the last state instead of raising a DatasourceError.
     exec_err_state = "KeepLast"
     labels = {
       severity = "warning"
@@ -200,8 +206,8 @@ resource "grafana_rule_group" "tb_prod_platform_logs" {
       service  = "external-secrets"
     }
     annotations = {
-      summary     = "External Secrets on tb-prod has been failing to sync for 30 minutes"
-      description = "The External Secrets controller on ${local.tb_prod_cluster} has logged errors in every 20-minute window for 30 minutes{{ if $labels.es_name }}, for {{ $labels.es_controller }} {{ $labels.es_namespace }}/{{ $labels.es_name }}{{ end }}. Secrets it manages are not being refreshed; pods keep the old values until they restart. Check `kubectl get externalsecret,clustersecretstore -A`, the controller logs in namespace external-secrets, and the AWS Secrets Manager entries they read. Appointment and Send are not covered."
+      summary     = "External Secrets on tb-prod keeps failing to sync"
+      description = "The External Secrets controller on ${local.tb_prod_cluster} has logged errors in every 20-minute window for 30 minutes{{ if $labels.es_name }}, for {{ $labels.es_controller }} {{ with $labels.es_namespace }}{{ . }}/{{ end }}{{ $labels.es_name }}{{ end }}. Secrets it manages are not being refreshed; pods keep the old values until they restart. Check `kubectl get externalsecret,clustersecretstore -A`, the controller logs in namespace external-secrets, and the AWS Secrets Manager entries they read. Appointment and Send are not covered."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
     }
 

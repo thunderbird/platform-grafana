@@ -3126,7 +3126,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Available replicas of accounts-celery.",
+      "description": "Available replicas of the accounts-celery Deployment with the fewest, so any worker at 0 shows red.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3179,7 +3179,7 @@
             "uid": "P4169E866C3094E38"
           },
           "editorMode": "code",
-          "expr": "sum(kube_deployment_status_replicas_available{cluster=\"mzla-eks-${env}01\",namespace=\"accounts\",deployment=\"accounts-celery\"}) or vector(0)",
+          "expr": "min(kube_deployment_status_replicas_available{cluster=\"mzla-eks-${env}01\",namespace=\"accounts\",deployment=~\"accounts-celery.*\"}) or vector(0)",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -5892,7 +5892,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:in(\"accounts\",\"accounts-celery\",\"accounts-flower\") level:error | stats () count()",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts(-celery.*|-flower)?$\" level:error | stats () count()",
           "queryType": "statsRange",
           "refId": "A"
         }
@@ -5959,7 +5959,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:in(\"accounts\",\"accounts-celery\",\"accounts-flower\") level:error _msg:~\"stalwart\" | stats () count()",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts(-celery.*|-flower)?$\" level:error _msg:~\"stalwart\" | stats () count()",
           "queryType": "statsRange",
           "refId": "A"
         }
@@ -6026,7 +6026,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:\"accounts-celery\" _msg:~\"raised unexpected|Task .* FAILURE|ERROR/\" | stats () count()",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts-celery\" _msg:~\"raised unexpected|Task .* FAILURE|ERROR/\" | stats () count()",
           "queryType": "statsRange",
           "refId": "A"
         }
@@ -6089,7 +6089,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:\"accounts-celery\" _msg:~\"succeeded in\" | stats () count()",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts-celery\" _msg:~\"succeeded in\" | stats () count()",
           "queryType": "statsRange",
           "refId": "A"
         }
@@ -6249,7 +6249,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:in(\"accounts\",\"accounts-celery\",\"accounts-flower\") | stats by (container, level) count()",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts(-celery.*|-flower)?$\" | stats by (container, level) count()",
           "legendFormat": "{{container}} {{level}}",
           "queryType": "statsRange",
           "refId": "A"
@@ -6288,7 +6288,7 @@
             "uid": "PD775F2863313E6C7"
           },
           "editorMode": "code",
-          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:in(\"accounts\",\"accounts-celery\",\"accounts-flower\") (level:error OR _msg:~\"Traceback|Internal Server Error\") | sort by (_time) desc limit 300",
+          "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts(-celery.*|-flower)?$\" (level:error OR _msg:~\"Traceback|Internal Server Error\") | sort by (_time) desc limit 300",
           "queryType": "instant",
           "refId": "A"
         }
@@ -7632,7 +7632,7 @@
                 "uid": "PD775F2863313E6C7"
               },
               "editorMode": "code",
-              "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:in(\"accounts\",\"accounts-celery\",\"accounts-flower\") | sort by (_time) desc limit 500",
+              "expr": "cluster:\"mzla-eks-${env}01\" namespace:\"accounts\" container:~\"^accounts(-celery.*|-flower)?$\" | sort by (_time) desc limit 500",
               "queryType": "instant",
               "refId": "A"
             }

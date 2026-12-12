@@ -1,4 +1,4 @@
-# Cloudflare Access gates on metabase.thunderbird.net and twenty.thunderbird.net -- inverted
+# Cloudflare Access gates on the hosts in VMProbe/cloudflare-access-gate -- inverted
 # probe alerting (platform-infrastructure #1200, PE-Routing #27).
 #
 # The gated CloudflareAccessApplication CR carries no prevent-destroy annotation, so an
@@ -24,7 +24,8 @@
 # until platform-infrastructure #1205 armed the gate (2026-10-02 19:37Z). They were unpaused
 # once the probe (platform-infrastructure #1261) read probe_http_status_code 302 and
 # probe_success 1 steadily. If the gate is ever deliberately removed (rollback per
-# docs/cloudflare-access.md), pause GateOpen first or it pages within ~5 minutes.
+# docs/cloudflare-access.md), silence GateOpen for that instance first or it pages within
+# ~5 minutes. Don't pause the rule: it covers every probed host.
 #
 # Structure mirrors alerting-kargo.tf: A = PromQL, B = reduce, C = threshold. Each A wraps
 # its selector in count by (instance) so the value is 1 per offending host (probe_success == 0
@@ -139,7 +140,7 @@ resource "grafana_rule_group" "cloudflare_access_gate" {
     }
     annotations = {
       summary     = "Cloudflare Access gate probe is broken for {{ $labels.instance }}"
-      description = "The gate probe for {{ $labels.instance }} has failed for 15 minutes with something other than HTTP 200, so the gate is currently UNMONITORED (this is not a fail-open). Check probe_http_status_code{job=\"cloudflare-access-gate\"}: 403 means Super Bot Fight Mode challenged it, i.e. the WAF skip rule for that host and path is gone or no longer matches mzla/shared-services/metabase-gate-probe (header_value); 0 means timeout, DNS or TLS failure from shared01; 302 with probe_success 0 means the redirect no longer points at thunderbird.cloudflareaccess.com; 5xx means the app (Metabase, Twenty) or its tunnel is down. Runbook: docs/observability.md Synthetic probes."
+      description = "The gate probe for {{ $labels.instance }} has failed for 15 minutes with something other than HTTP 200, so the gate is currently UNMONITORED (this is not a fail-open). Check probe_http_status_code{job=\"cloudflare-access-gate\"}: 403 means Super Bot Fight Mode challenged it, i.e. the WAF skip rule for that host and path is gone or no longer matches mzla/shared-services/metabase-gate-probe (header_value); 0 means timeout, DNS or TLS failure from shared01; 302 with probe_success 0 means the redirect no longer points at thunderbird.cloudflareaccess.com; 5xx means the app or its tunnel is down. Runbook: docs/observability.md Synthetic probes."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/blob/main/docs/observability.md#synthetic-probes-blackbox-exporter"
     }
 

@@ -1,25 +1,17 @@
 locals {
   keycloak_customer_signin_discovery_job = "keycloak-customer-oidc-discovery"
-  keycloak_customer_signin_token_job     = "keycloak-customer-canary-token"
+  keycloak_customer_signin_token_job     = "keycloak-customer-oauth2"
   keycloak_customer_signin_jobs          = "job=~\"${local.keycloak_customer_signin_discovery_job}|${local.keycloak_customer_signin_token_job}\""
-  keycloak_customer_signin_rejected      = "probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"} >= 400 <= 401"
 
   keycloak_customer_signin_triage = "The probes run from blackbox-exporter on mzla-eks-shared01 against https://auth.tb.pro/realms/tbpro (platform-infrastructure argocd/observability/vmprobe-keycloak-customer-signin.yaml). Check KeycloakCustomerAllReplicasDown, KeycloakCustomerWorkloadUnavailable and KeycloakCustomerHigh5xxRate, then `kubectl -n keycloak-customer get pods,events` on mzla-eks-tb-prod01."
 
   keycloak_customer_signin_rules = {
     KeycloakCustomerSignInFailing = {
       severity = "page"
-      expr     = "count by (job) (((max_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) == 0) and on (job, instance) (count_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) >= 2)) unless on (job, instance) ((count_eq_over_time(probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"}[2m], 400) + count_eq_over_time(probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"}[2m], 401)) > 0))"
+      expr     = "count by (job) ((max_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) == 0) and on (job, instance) (count_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) >= 2))"
       for      = "0s"
       summary  = "auth.tb.pro is failing its outside sign-in check"
-      detail   = "An outside probe of auth.tb.pro has failed twice in a row: job keycloak-customer-oidc-discovery means the tbpro realm's OIDC discovery document is missing or wrong, and job keycloak-customer-canary-token means the token endpoint is not issuing tokens. The alert labels name the failing job. Sign-in to accounts.tb.pro and Thundermail is probably failing. If other outside probes from shared01 (cloudflare-access-gate, public-dns) fail at the same time, suspect shared01's outbound network instead. ${local.keycloak_customer_signin_triage}"
-    }
-    KeycloakCustomerCanaryRejected = {
-      severity = "warning"
-      expr     = "count by (job) (${local.keycloak_customer_signin_rejected})"
-      for      = "15m"
-      summary  = "The auth.tb.pro canary client is being rejected"
-      detail   = "The token endpoint has answered the synthetic-canary client with HTTP 400 or 401 for 15 minutes, so KeycloakCustomerSignInFailing cannot see token failures. The client was deleted, disabled or had service accounts turned off in the tbpro realm, or its secret no longer matches mzla/shared-services/keycloak-customer-canary (us-east-1). Rotation steps: platform-infrastructure docs/observability.md, Keycloak-customer sign-in probe."
+      detail   = "An outside probe of auth.tb.pro has failed twice in a row: job keycloak-customer-oidc-discovery means the tbpro realm's OIDC discovery document is missing or wrong, and job keycloak-customer-oauth2 means Keycloak did not issue a token to the synthetic-canary client. The alert labels name the failing job. For the oauth2 job, `kubectl -n monitoring logs deploy/blackbox-exporter | grep oauth2` on mzla-eks-shared01 shows the reason: invalid_client means the canary client or its secret (mzla/shared-services/keycloak-customer-canary) is broken, not that sign-in is down. Otherwise sign-in to accounts.tb.pro and Thundermail is probably failing. If other outside probes from shared01 (cloudflare-access-gate, public-dns) fail at the same time, suspect shared01's outbound network instead. ${local.keycloak_customer_signin_triage}"
     }
     KeycloakCustomerSignInProbeAbsent = {
       severity = "warning"

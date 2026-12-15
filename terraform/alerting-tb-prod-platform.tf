@@ -13,6 +13,7 @@
 # Alerting) and KubeContainerMetricsMissingProd.
 
 locals {
+  tb_prod_runbook    = "https://github.com/thunderbird/platform-infrastructure/blob/main/docs/runbooks/tb-prod-pages.md"
   tb_prod_cluster    = "mzla-eks-tb-prod01"
   tb_prod_sel        = "cluster=\"${local.tb_prod_cluster}\""
   tb_prod_namespaces = "thundermail|accounts|keycloak-customer"
@@ -132,7 +133,7 @@ resource "grafana_rule_group" "tb_prod_platform" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
+        runbook_url = rule.value.severity == "page" ? "${local.tb_prod_runbook}#${lower(rule.key)}" : "https://github.com/thunderbird/platform-infrastructure/issues/1936"
       }
 
       data {

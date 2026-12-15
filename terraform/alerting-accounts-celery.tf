@@ -103,7 +103,7 @@ resource "grafana_rule_group" "accounts_celery_flower" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1945"
+        runbook_url = rule.value.severity == "page" ? "${local.tb_prod_runbook}#${lower(rule.value.name)}" : "https://github.com/thunderbird/platform-infrastructure/issues/1945"
       }
 
       data {

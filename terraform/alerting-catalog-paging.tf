@@ -1189,6 +1189,7 @@ locals {
   argocd_tb_prod_paging_apps   = "tb-prod-(thundermail|accounts|keycloak-customer)"
   argocd_tb_prod_silenced_apps = "tb-prod-appointment"
   argocd_appointment_send_apps = "kargo-tb-(appointment|send)"
+  argocd_non_paging_apps       = "bamboohr-.*|matomo-ingest-dev"
 }
 
 resource "grafana_rule_group" "catalog_argocd" {
@@ -1218,15 +1219,17 @@ resource "grafana_rule_group" "catalog_argocd" {
     # `sum by (name)` keeps one series per ArgoCD app so the alert fires as a
     # separate instance per degraded app (label `name`), surfaced in the page
     # via {{ $labels.name }} and the per-app notification route in alerting.tf.
-    # Two non-critical CronJobs are excluded by name, both for the same reason: a
+    # Non-critical CronJobs are excluded by name, all for the same reason: a
     # transient run failure holds their ArgoCD app Degraded long enough to page
-    # platform on-call, and neither is worth waking anyone for.
+    # platform on-call, and none is worth waking anyone for.
     #   - thundermail-ticket-spike-monitor (Zendesk count poller). De-paged per
     #     thunderbird/platform-infrastructure#611; durable fix = monitor resilience.
     #     Deliberately has NO warning rule -- fully de-paged.
     #   - aaq-scraper (hourly scrape, project=workloads). Handled by the
     #     warning-only ArgoCDApplicationDegradedAaqScraper rule below, so degradation
     #     still surfaces in Slack rather than disappearing.
+    #   - BambooHR CronJobs and matomo-ingest-dev (argocd_non_paging_apps). Handled by
+    #     the warning-only ArgoCDApplicationDegradedNonPaging rule below.
     # Appointment and Send never page (owner decision, platform-infrastructure#1936):
     # kargo-tb-appointment and kargo-tb-send are excluded here and go to
     # ArgoCDApplicationDegradedAppointmentSend below.
@@ -1248,7 +1251,7 @@ resource "grafana_rule_group" "catalog_argocd" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper|tb-prod-.*|${local.argocd_appointment_send_apps}\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"}) or sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_tb_prod_paging_apps}\"})"
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name!~\"thundermail-ticket-spike-monitor|aaq-scraper|${local.argocd_non_paging_apps}|tb-prod-.*|${local.argocd_appointment_send_apps}\",project!~\"tb-dev.*\",project!~\"tb-prod.*\",project!~\"tb-stage.*\"}) or sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_tb_prod_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200
@@ -1488,6 +1491,77 @@ resource "grafana_rule_group" "catalog_argocd" {
         refId         = "A"
         datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
         expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=\"aaq-scraper\"})"
+        instant       = true
+        intervalMs    = 1000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "B"
+        type       = "reduce"
+        expression = "A"
+        reducer    = "last"
+        datasource = { type = "__expr__", uid = "__expr__" }
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "B"
+        datasource = { type = "__expr__", uid = "__expr__" }
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
+          operator  = { type = "and" }
+          query     = { params = ["C"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name           = "ArgoCDApplicationDegradedNonPaging"
+    condition      = "C"
+    for            = "60m"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+    labels = {
+      severity = "warning"
+      cluster  = "mzla-eks-shared01"
+      service  = "argocd"
+    }
+    annotations = {
+      summary     = "ArgoCD application {{ $labels.name }} has been Degraded for 60m"
+      description = "ArgoCD application {{ $labels.name }} has been health_status=Degraded for 60m. It is a BambooHR CronJob or matomo-ingest-dev: a failed run holds the app Degraded until the next one succeeds, and none of them is worth a page. Warning only; it does not page. Check the latest Job in the app's namespace and its pod logs, and for the BambooHR apps the BambooHR* ticket rules."
+      runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/80"
+    }
+
+    data {
+      ref_id         = "A"
+      datasource_uid = var.prometheus_datasource_uid
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      model = jsonencode({
+        refId         = "A"
+        datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
+        expr          = "sum by (name) (argocd_app_info{cluster=\"mzla-eks-shared01\",health_status=\"Degraded\",name=~\"${local.argocd_non_paging_apps}\"})"
         instant       = true
         intervalMs    = 1000
         maxDataPoints = 43200

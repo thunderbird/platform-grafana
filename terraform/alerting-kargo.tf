@@ -32,39 +32,31 @@ resource "grafana_rule_group" "catalog_kargo" {
 
   # --- A Stage that gates promotion performs no verification ---
   #
-  # UNION OF TWO SIGNALS, because each alone has a blind spot:
-  #
-  #   kargo_stage_freight_direct == 1
-  #     A Stage ingesting straight from a Warehouse. Flags it regardless of whether any
-  #     downstream Stage exists yet -- but would miss a mid-pipeline Stage that is itself fed
-  #     by another Stage.
+  # Only Stages that another Stage depends on are flagged:
   #
   #   label_replace(kargo_stage_freight_upstream, "stage", "$1", "upstream", "(.*)")
-  #     Follows the real dependency edge: rewrites the label so the series identifies the
-  #     UPSTREAM Stage being depended on, not the downstream one declaring it. Catches
-  #     mid-pipeline Stages -- but stops flagging an upstream Stage the moment its only
-  #     downstream consumer is deleted, even though the gap still exists.
+  #     Rewrites the label so the series identifies the UPSTREAM Stage being depended on,
+  #     not the downstream one declaring it. `count by (namespace, stage)` drops the extra
+  #     `upstream` label so a Stage with two consumers raises one instance, not two.
   #
-  # `count by (namespace, stage)` is NOT cosmetic. A bare `or` between these two does not
-  # deduplicate, because the label_replace side carries an extra `upstream` label and so has a
-  # different label set: measured live, the un-normalised union returned 4 series for 2 real
-  # Stages, which would raise two alert instances per Stage. Collapsing to (namespace, stage)
-  # yields one instance per Stage, valued 2 when both signals agree and 1 when only one does.
+  # Stages fed straight from a Warehouse with nothing downstream (the parallel
+  # tb-stalwart-configs deploy Stages) gate nothing, so they are not flagged. The cost: an
+  # upstream Stage stops being flagged once its last downstream consumer is deleted.
   #
   # `unless on (namespace, stage) kargo_stage_verification_template` removes any Stage that
   # has at least one AnalysisTemplate configured. Absence of that series is the whole signal.
   #
-  # DELIBERATELY EXCLUDES tb-prod. Both tb-prod Stages have no verification and that is
-  # intended -- tb-prod is deliberately degraded with no infra, is never auto-promoted to
-  # (ProjectConfig autoPromotionEnabled: false), and the manual promotion gate is the control.
-  # They are excluded structurally rather than by name matching: `freight_direct` emits no
-  # series for them (their sources use `stages`, not `direct`), and the label_replace side
-  # points AT their upstream rather than at them. No `stage!~".*prod"` regex to rot on rename.
+  # DELIBERATELY EXCLUDES tb-prod. The tb-prod Stages (including the tb-stalwart-configs
+  # deploy-thundermail-tb-prod01 Stage) have no verification and that is intended: tb-prod is
+  # never auto-promoted to (ProjectConfig autoPromotionEnabled: false), and the manual
+  # promotion gate is the control. They are excluded structurally rather than by name: no
+  # Stage depends on them, so the label_replace side never points at them. No
+  # `stage!~".*prod"` regex to rot on rename.
   #
-  # LIVE-VALIDATED on shared01, 2026-07-28 -- this expression returned exactly ONE series,
-  # {namespace="tb-appointment", stage="tb-dev"} value 2, which is the single real defect:
-  # tb-appointment has zero AnalysisTemplates and has never run a Kargo verification, so every
-  # mark it has ever issued was phantom. tb-accounts/tb-dev was correctly NOT flagged (it
+  # LIVE-VALIDATED on shared01, 2026-12-15: this expression returned exactly ONE series,
+  # {namespace="tb-appointment", stage="tb-stage"} value 1 (the value is the number of
+  # downstream Stages that depend on it). tb-appointment has no AnalysisTemplates, so every
+  # verification mark it issues is phantom. tb-accounts/tb-dev is correctly NOT flagged (it
   # gained accounts-signin-e2e in #795).
   rule {
     name      = "KargoStageMissingVerification"
@@ -91,7 +83,7 @@ resource "grafana_rule_group" "catalog_kargo" {
     }
     annotations = {
       summary     = "Kargo Stage {{ $labels.namespace }}/{{ $labels.stage }} gates promotion but runs no verification"
-      description = "This Stage has no spec.verification.analysisTemplates, so Kargo marks every Freight promoted to it as verified instantly without running anything. Any downstream Stage requesting Freight with sources.stages:[this] is therefore ungated -- its production eligibility rests on a mark that was never earned. Phantom and earned marks are indistinguishable on the Freight object (verifiedIn.verifiedAt keeps the FIRST mark, not the latest); the only real evidence is Stage.status.freightHistory[].verificationHistory[].analysisRun, which is capped at 10 entries and garbage-collects, so audit from the Stage side and promptly. FIX: add spec.verification.analysisTemplates to the Stage and an AnalysisTemplate in the Kargo PROJECT namespace (not the app namespace) -- see argocd/kargo/tb-accounts/ for the accounts-signin-e2e pattern from #795. Verify a real AnalysisRun appears in freightHistory afterwards; a Stage with no AnalysisTemplate in its namespace cannot earn a mark at all. NOT expected to fire for tb-prod Stages: they are excluded structurally because they source from an upstream Stage rather than direct from a Warehouse."
+      description = "This Stage has no spec.verification.analysisTemplates, so Kargo marks every Freight promoted to it as verified instantly without running anything. Any downstream Stage requesting Freight with sources.stages:[this] is therefore ungated -- its production eligibility rests on a mark that was never earned. Phantom and earned marks are indistinguishable on the Freight object (verifiedIn.verifiedAt keeps the FIRST mark, not the latest); the only real evidence is Stage.status.freightHistory[].verificationHistory[].analysisRun, which is capped at 10 entries and garbage-collects, so audit from the Stage side and promptly. FIX: add spec.verification.analysisTemplates to the Stage and an AnalysisTemplate in the Kargo PROJECT namespace (not the app namespace) -- see argocd/kargo/tb-accounts/ for the accounts-signin-e2e pattern from #795. Verify a real AnalysisRun appears in freightHistory afterwards; a Stage with no AnalysisTemplate in its namespace cannot earn a mark at all. NOT expected to fire for tb-prod Stages: they are excluded structurally because no Stage depends on them."
       runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/831"
     }
 
@@ -105,7 +97,7 @@ resource "grafana_rule_group" "catalog_kargo" {
       model = jsonencode({
         refId      = "A"
         datasource = { type = "prometheus", uid = var.prometheus_datasource_uid }
-        expr       = "count by (namespace, stage) (label_replace(kargo_stage_freight_upstream, \"stage\", \"$1\", \"upstream\", \"(.*)\") or kargo_stage_freight_direct == 1) unless on (namespace, stage) kargo_stage_verification_template"
+        expr       = "count by (namespace, stage) (label_replace(kargo_stage_freight_upstream, \"stage\", \"$1\", \"upstream\", \"(.*)\")) unless on (namespace, stage) kargo_stage_verification_template"
         instant    = true
 
         intervalMs    = 1000

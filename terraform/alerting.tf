@@ -136,6 +136,18 @@ resource "grafana_notification_policy" "root" {
     }
   }
 
+  policy {
+    contact_point = grafana_contact_point.pagerduty_platform_infra_low.name
+    group_by      = ["alertname", "name"]
+    continue      = false
+
+    matcher {
+      label = "alertname"
+      match = "="
+      value = "ArgoCDApplicationDegradedNonPaging"
+    }
+  }
+
   # Must stay above the generic severity routes, or these alerts group by alertname only.
   policy {
     contact_point = grafana_contact_point.pagerduty_platform_infra_low.name

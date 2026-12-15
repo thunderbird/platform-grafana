@@ -18,7 +18,7 @@ locals {
           threshold = 10
           for       = "10m"
           summary   = "Stalwart on tb-prod keeps failing to reach its Neon Postgres"
-          detail    = "Stalwart on mzla-eks-tb-prod01 has logged more than 10 PostgreSQL connection or pool errors in every 5-minute window for 10 minutes ({{ printf \"%.0f\" $values.B.Value }} now). SQL errors caused by bad data are not counted, so IMAP, JMAP and delivery are failing. In Explore (VictoriaLogs), search container stalwart in namespace thundermail for store.postgresql-error and store.pool-error to read the reason, then check the Thundermail Neon project in the Neon console. ${local.tb_prod_pg_shared_hint}"
+          detail    = "Stalwart on mzla-eks-tb-prod01 has logged more than 10 PostgreSQL connection or pool errors in every 5-minute window for 10 minutes ({{ printf \"%.0f\" $values.B.Value }} now). SQL errors caused by bad data are not counted, so IMAP, JMAP and delivery are probably failing. In Explore (VictoriaLogs), search container stalwart in namespace thundermail for store.postgresql-error and store.pool-error to read the reason, then check the Thundermail Neon project in the Neon console. ${local.tb_prod_pg_shared_hint}"
         }
         ThundermailProdPostgresConnectionLimit = {
           severity  = "warning"
@@ -39,7 +39,7 @@ locals {
         KeycloakCustomerPostgresErrors = {
           severity  = "warning"
           logs      = true
-          expr      = "_time:5m ${local.tb_prod_pg_sel} namespace:=\"keycloak-customer\" (\"This connection has been closed\" or \"An I/O error occurred\" or \"connection attempt failed\" or \"Connection refused\" or \"Acquisition timeout while waiting for new connection\" or \"Unable to acquire JDBC Connection\" or \"JDBCConnectionException\" or \"Couldn't connect to compute node\" or \"password authentication failed\") -\"\\tat \" | stats count() errors"
+          expr      = "_time:5m ${local.tb_prod_pg_sel} namespace:=\"keycloak-customer\" (\"This connection has been closed\" or \"An I/O error occurred\" or \"connection attempt failed\" or \"Check that the hostname and port are correct\" or \"Acquisition timeout while waiting for new connection\" or \"Unable to acquire JDBC Connection\" or \"JDBCConnectionException\" or \"Couldn't connect to compute node\" or \"password authentication failed\") -\"\\tat \" | stats count() errors"
           window    = 300
           threshold = 5
           for       = "10m"

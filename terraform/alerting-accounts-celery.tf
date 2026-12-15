@@ -11,15 +11,18 @@
 #     seconds after each restart. A plain `available == 0` would reset `for` on every restart, so the
 #     rules use the median over 10m: zero for most of the window. Recreate rollouts (1-2m at 0) stay
 #     below it.
-#   - accounts-celery.* also matches per-queue Deployments if Celery is split. Revisit the prod
-#     severity then: a telemetry-only worker going down should not page.
+#   - On tb-prod, AccountsProdCeleryUnavailable pages for accounts-celery and accounts-celery-critical,
+#     and accounts-celery-low gets a warning rule. Crash-loop and OOM rules in other files still page
+#     for every accounts container.
+#   - The provider pairs rules with their Grafana UIDs by list position. Add new rule names to the end
+#     of accounts_celery_rule_order, never in the middle.
 #   - A missing series reads as OK. If kube-state-metrics stops reporting, these rules go quiet.
 
 locals {
   accounts_celery_envs = {
-    Dev   = { cluster = "mzla-eks-tb-dev01", env = "tb-dev", celery_severity = "warning", celery_for = "10m" }
-    Stage = { cluster = "mzla-eks-tb-stage01", env = "tb-stage", celery_severity = "warning", celery_for = "10m" }
-    Prod  = { cluster = "mzla-eks-tb-prod01", env = "tb-prod", celery_severity = "page", celery_for = "5m" }
+    Dev   = { cluster = "mzla-eks-tb-dev01", env = "tb-dev", celery_severity = "warning", celery_for = "10m", celery_deployments = "accounts-celery.*" }
+    Stage = { cluster = "mzla-eks-tb-stage01", env = "tb-stage", celery_severity = "warning", celery_for = "10m", celery_deployments = "accounts-celery.*" }
+    Prod  = { cluster = "mzla-eks-tb-prod01", env = "tb-prod", celery_severity = "page", celery_for = "5m", celery_deployments = "accounts-celery|accounts-celery-critical" }
   }
 
   accounts_celery_triage = "Check `kubectl -n accounts get pods,events` and `kubectl -n accounts logs --previous` on the pods. If accounts-web is down too, look for a shared cause (nodes, database, broker) first."
@@ -28,11 +31,11 @@ locals {
     for suffix, e in local.accounts_celery_envs : {
       "Accounts${suffix}CeleryUnavailable" = {
         cluster     = e.cluster
-        deployments = "accounts-celery.*"
+        deployments = e.celery_deployments
         severity    = e.celery_severity
         for         = e.celery_for
         summary     = "Accounts Celery on ${e.env} has a worker Deployment with no available replicas"
-        detail      = "Celery Deployment {{ $labels.deployment }} in namespace accounts on ${e.cluster} wants at least one replica but has had none available for most of the last 10 minutes. Tasks on its queues are not being processed; for accounts-celery that includes Paddle webhooks and mailbox activation. ${local.accounts_celery_triage} A deliberate scale to zero does not match."
+        detail      = "Celery Deployment {{ $labels.deployment }} in namespace accounts on ${e.cluster} wants at least one replica but has had none available for most of the last 10 minutes. Tasks on its queues are not being processed. Paddle webhooks and mailbox activation run on accounts-celery-critical, or on accounts-celery where no per-queue workers run. ${local.accounts_celery_triage} A deliberate scale to zero does not match."
       }
       "Accounts${suffix}FlowerUnavailable" = {
         cluster     = e.cluster
@@ -44,6 +47,31 @@ locals {
       }
     }
   ]...)
+
+  accounts_celery_rules_added = {
+    AccountsProdCeleryLowUnavailable = {
+      cluster     = "mzla-eks-tb-prod01"
+      deployments = "accounts-celery-low"
+      severity    = "warning"
+      for         = "10m"
+      summary     = "Accounts Celery on tb-prod: accounts-celery-low has no available replicas"
+      detail      = "The accounts-celery-low Deployment in namespace accounts on mzla-eks-tb-prod01 has had no available replicas for most of the last 10 minutes. Telemetry tasks on the low queue are not being processed; Paddle webhooks and mailbox activation run on accounts-celery-critical. ${local.accounts_celery_triage}"
+    }
+  }
+
+  accounts_celery_rule_order = [
+    "AccountsDevCeleryUnavailable",
+    "AccountsDevFlowerUnavailable",
+    "AccountsProdCeleryUnavailable",
+    "AccountsProdFlowerUnavailable",
+    "AccountsStageCeleryUnavailable",
+    "AccountsStageFlowerUnavailable",
+    "AccountsProdCeleryLowUnavailable",
+  ]
+  accounts_celery_rules_all = merge(local.accounts_celery_rules, local.accounts_celery_rules_added)
+  accounts_celery_rule_list = [
+    for name in local.accounts_celery_rule_order : merge(local.accounts_celery_rules_all[name], { name = name })
+  ]
 }
 
 resource "grafana_rule_group" "accounts_celery_flower" {
@@ -52,10 +80,17 @@ resource "grafana_rule_group" "accounts_celery_flower" {
   interval_seconds   = 60
   disable_provenance = true
 
+  lifecycle {
+    precondition {
+      condition     = length(local.accounts_celery_rule_order) == length(distinct(local.accounts_celery_rule_order)) && toset(local.accounts_celery_rule_order) == toset(keys(local.accounts_celery_rules_all))
+      error_message = "accounts_celery_rule_order must list every Accounts Celery and Flower rule exactly once."
+    }
+  }
+
   dynamic "rule" {
-    for_each = local.accounts_celery_rules
+    for_each = local.accounts_celery_rule_list
     content {
-      name           = rule.key
+      name           = rule.value.name
       condition      = "C"
       for            = rule.value.for
       no_data_state  = "OK"

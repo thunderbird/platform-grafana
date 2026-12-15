@@ -62,6 +62,19 @@ locals {
       summary    = "Accounts Celery on tb-prod: the {{ $labels.queue }} queue has a backlog that has not drained for 10 minutes"
       detail     = "Every depth report in the last 10 minutes (at least 8) showed the Accounts Celery {{ $labels.queue }} queue on mzla-eks-tb-prod01 above its limit{{ with $values.B }}, with at least {{ printf \"%.0f\" .Value }} waiting tasks{{ end }}. Limits: ${join(", ", [for q, limit in local.accounts_prod_celery_backlog_limits : "${q} ${limit}"])}. The low queue is telemetry and the celery queue is background work; Paddle and activation run on critical and page separately. Check that the Deployment consuming that queue has enough workers: ${local.accounts_prod_celery_pods}. Warning only: low-urgency PagerDuty, posted to Slack. Logs: ${local.accounts_prod_celery_explore}"
     }
+    AccountsProdCeleryDefaultQueueStalled = {
+      severity   = "page"
+      paused     = false
+      window     = 1800
+      expr       = "_time:1800s cluster:=\"mzla-eks-tb-prod01\" namespace:=\"accounts\" | stats count() if (container:accounts-celery* \"purge_stale_test_allow_list_entries\" \"succeeded in\") beats, count() lines | math beats + max(1 - lines, 0) * 1000 as beats | fields beats"
+      limit      = 10
+      lt         = true
+      for        = "10m"
+      no_data    = "OK"
+      exec_error = "KeepLast"
+      summary    = "Accounts Celery on tb-prod: the default queue has stopped running its per-minute beat task"
+      detail     = "For 10 minutes, Accounts Celery on mzla-eks-tb-prod01 has finished fewer than 10 runs of purge_stale_test_allow_list_entries in each 30-minute window (30 expected), while the accounts namespace kept logging. Beat sends that task every minute on the default celery queue, which on tb-prod today also carries Paddle webhooks and mailbox activation. Either the queue has a long backlog, the workers are stuck, beat is down, or the accounts-redis broker is down. On 2026-11-20 a backlog of Stalwart telemetry tasks held it at 6 for two hours. Check the pods: ${local.accounts_prod_celery_pods}. Then `kubectl -n accounts logs -l app.kubernetes.io/name=accounts,app.kubernetes.io/component=celery --tail=500 --prefix | grep -e purge_stale_test_allow_list_entries`: Sending lines without succeeded lines mean a backlog or stuck workers; no Sending lines mean beat is down. If an AccountsProdRedis alert is firing, start there."
+    }
   }
 }
 
@@ -79,7 +92,7 @@ resource "grafana_rule_group" "accounts_prod_celery" {
       for            = rule.value.for
       no_data_state  = rule.value.no_data
       exec_err_state = rule.value.exec_error
-      is_paused      = !var.accounts_celery_alerts_enabled
+      is_paused      = lookup(rule.value, "paused", true) && !var.accounts_celery_alerts_enabled
       labels = {
         severity = rule.value.severity
         cluster  = "mzla-eks-tb-prod01"
@@ -138,7 +151,7 @@ resource "grafana_rule_group" "accounts_prod_celery" {
           datasource = { type = "__expr__", uid = "__expr__" }
           conditions = [{
             type      = "query"
-            evaluator = { type = "gt", params = [rule.value.limit] }
+            evaluator = { type = lookup(rule.value, "lt", false) ? "lt" : "gt", params = [rule.value.limit] }
             operator  = { type = "and" }
             query     = { params = ["C"] }
             reducer   = { type = "last", params = [] }

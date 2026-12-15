@@ -8,8 +8,9 @@
 # no labels; the description names the pod, workload or certificate.
 #
 # Rules whose healthy result is empty keep no_data_state OK. Missing tb-prod metrics are caught by
-# KubeMetricsAbsentTbProd, and missing kube-state-metrics by the Phase 0 replica rules
-# (no_data_state Alerting) and KubeContainerMetricsMissingProd.
+# KubeMetricsAbsentTbProd, and missing kube-state-metrics by ThundermailProdDeploymentUnavailable,
+# AccountsProdDeploymentUnavailable and KeycloakCustomerWorkloadUnavailable (no_data_state
+# Alerting) and KubeContainerMetricsMissingProd.
 
 locals {
   tb_prod_cluster    = "mzla-eks-tb-prod01"
@@ -19,15 +20,15 @@ locals {
   # Appointment and Send never page and get no tb-prod rules (platform-infrastructure#1936).
   tb_prod_platform_sel = "${local.tb_prod_sel},namespace!~\"appointment|send\""
 
-  # One series per pod in CrashLoopBackOff in the last 5m, with its controlling Deployment,
+  # One series per pod in CrashLoopBackOff in the last 10m, with its controlling Deployment,
   # StatefulSet or Job as `workload`. ReplicaSet names lose their hash suffix.
   tb_prod_crashlooping = { for k, ns in { all = local.tb_prod_namespaces, thundermail = "thundermail" } : k =>
-    "(max by (namespace, pod) (max_over_time(kube_pod_container_status_waiting_reason{${local.tb_prod_sel},namespace=~\"${ns}\",reason=\"CrashLoopBackOff\"}[5m]) == 1) * on (namespace, pod) group_left (workload) max by (namespace, pod, workload) (label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=\"ReplicaSet\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[a-z0-9]+\") or label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=~\"StatefulSet|Job\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")))"
+    "(max by (namespace, pod) (max_over_time(kube_pod_container_status_waiting_reason{${local.tb_prod_sel},namespace=~\"${ns}\",reason=\"CrashLoopBackOff\"}[10m]) == 1) * on (namespace, pod) group_left (workload) max by (namespace, pod, workload) (label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=\"ReplicaSet\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)-[a-z0-9]+\") or label_replace(kube_pod_owner{${local.tb_prod_sel},namespace=~\"${ns}\",owner_kind=~\"StatefulSet|Job\",owner_is_controller=\"true\"}, \"workload\", \"$1\", \"owner_name\", \"(.+)\")))"
   }
-  # Workloads with no available replica at any point in the last 10m. The minimum keeps a crash
-  # loop whose pods pass readiness between crashes from resetting the for timer, which the 5m replica
-  # rules allow. accounts-flower is warning only (alerting-accounts-celery.tf).
-  tb_prod_unavailable = "(min by (namespace, workload) (label_replace(min_over_time(kube_deployment_status_replicas_available{${local.tb_prod_ns_sel},deployment!=\"accounts-flower\"}[10m]), \"workload\", \"$1\", \"deployment\", \"(.+)\") or label_replace(min_over_time(kube_statefulset_status_replicas_available{${local.tb_prod_ns_sel}}[10m]), \"workload\", \"$1\", \"statefulset\", \"(.+)\")) == 0)"
+  # Workloads with no available replica at any point in the last 10m. The minimum stops a pod that
+  # passes readiness between crashes from resetting the for timer, as it can for the 5m replica
+  # rules. accounts-flower and accounts-celery-low are warning only (alerting-accounts-celery.tf).
+  tb_prod_unavailable = "(min by (namespace, workload) (label_replace(min_over_time(kube_deployment_status_replicas_available{${local.tb_prod_ns_sel},deployment!~\"accounts-flower|accounts-celery-low\"}[10m]), \"workload\", \"$1\", \"deployment\", \"(.+)\") or label_replace(min_over_time(kube_statefulset_status_replicas_available{${local.tb_prod_ns_sel}}[10m]), \"workload\", \"$1\", \"statefulset\", \"(.+)\")) == 0)"
 
   tb_prod_crash_where = "Pod {{ $labels.pod }} (workload {{ $labels.workload }}, namespace {{ $labels.namespace }}) on ${local.tb_prod_cluster}"
   tb_prod_crash_check = "Run `kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}` and `kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} --previous`. If a rollout started it, roll back."
@@ -59,7 +60,7 @@ locals {
       for      = "10m"
       no_data  = "OK"
       summary  = "A tb-prod node has had no live kubelet scrape for 10 minutes"
-      detail   = "{{ printf \"%.0f\" $values.B.Value }} node(s) on ${local.tb_prod_cluster} have had no kubelet scrape target up for 10 minutes, so container metrics and pod restarts on them are not reported. Check the node, its kubelet, and the tb-prod vmagent in namespace monitoring."
+      detail   = "{{ printf \"%.0f\" $values.B.Value }} node(s) on ${local.tb_prod_cluster} have had no kubelet scrape target up for 10 minutes, so PV usage on them is not reported and KubePersistentVolumeFillingUpTbProd cannot fire for their volumes. Check `kubectl get nodes`, the node's kubelet, and the tb-prod vmagent in namespace monitoring."
     }
     KubePersistentVolumeFillingUpTbProd = {
       severity = "page"
@@ -77,7 +78,7 @@ locals {
       for      = "15m"
       no_data  = "OK"
       summary  = "A Thundermail, Accounts or Keycloak-customer pod on tb-prod is crash looping with no replica available"
-      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes, and its workload has had no available replica at some point in the last 10 minutes, so the service is down or flapping. The workload's replica rule may have paged already. ${local.tb_prod_crash_check}"
+      detail   = "${local.tb_prod_crash_where} has kept going into CrashLoopBackOff for 15 minutes, and its workload has had no available replica at some point in the last 10 minutes, so the service is down or flapping. The workload's replica rule may have paged already. ${local.tb_prod_crash_check}"
     }
     KubePodCrashLoopingTbProd = {
       # Accounts and Keycloak-customer get this from KubeContainerCrashLoopingProd, which excludes
@@ -87,8 +88,8 @@ locals {
       expr     = "${local.tb_prod_crashlooping.thundermail} unless on (namespace, workload) ${local.tb_prod_unavailable}"
       for      = "15m"
       no_data  = "OK"
-      summary  = "A Thundermail pod on tb-prod is crash looping while other replicas serve"
-      detail   = "${local.tb_prod_crash_where} has been in CrashLoopBackOff for 15 minutes. Another replica has stayed available, or it belongs to a Job. ${local.tb_prod_crash_check}"
+      summary  = "A Thundermail pod on tb-prod is crash looping"
+      detail   = "${local.tb_prod_crash_where} has kept going into CrashLoopBackOff for 15 minutes. Another replica has stayed available, or it belongs to a Job. ${local.tb_prod_crash_check}"
     }
     CertManagerCertificateNotReadyTbProd = {
       severity = "warning"
@@ -104,8 +105,7 @@ locals {
   # ESO metrics are not scraped on tb-prod, so sync errors come from the controller's logs. It
   # retries a failing ExternalSecret about every 7 minutes, so a 20m window always holds one while
   # the error lasts. for = 30m skips a single burst, such as a controller restart.
-  # Appointment and Send are excluded (platform-infrastructure#1936): appointment-secrets has
-  # failed since 2026-12-04.
+  # Appointment and Send are excluded (platform-infrastructure#1936).
   tb_prod_eso_logs = "cluster:\"${local.tb_prod_cluster}\" namespace:\"external-secrets\" container:\"external-secrets\" level:error"
 }
 

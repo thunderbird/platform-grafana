@@ -27,7 +27,8 @@ locals {
   }
   # Workloads with no available replica at any point in the last 10m. The minimum stops a pod that
   # passes readiness between crashes from resetting the for timer, as it can for the 5m replica
-  # rules. accounts-flower and accounts-celery-low are warning only (alerting-accounts-celery.tf).
+  # rules. accounts-flower (warning only in alerting-accounts-celery.tf) and accounts-celery-low
+  # (telemetry tasks only) are left out, so their crash loops do not page here.
   tb_prod_unavailable = "(min by (namespace, workload) (label_replace(min_over_time(kube_deployment_status_replicas_available{${local.tb_prod_ns_sel},deployment!~\"accounts-flower|accounts-celery-low\"}[10m]), \"workload\", \"$1\", \"deployment\", \"(.+)\") or label_replace(min_over_time(kube_statefulset_status_replicas_available{${local.tb_prod_ns_sel}}[10m]), \"workload\", \"$1\", \"statefulset\", \"(.+)\")) == 0)"
 
   tb_prod_crash_where = "Pod {{ $labels.pod }} (workload {{ $labels.workload }}, namespace {{ $labels.namespace }}) on ${local.tb_prod_cluster}"

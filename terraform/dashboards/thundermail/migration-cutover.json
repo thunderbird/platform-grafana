@@ -3126,7 +3126,7 @@
         "type": "prometheus",
         "uid": "P4169E866C3094E38"
       },
-      "description": "Available replicas of the accounts-celery Deployment with the fewest, so any worker at 0 shows red.",
+      "description": "Lowest available replica count among the accounts-celery Deployments that want replicas, so any worker at 0 shows red.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3179,7 +3179,7 @@
             "uid": "P4169E866C3094E38"
           },
           "editorMode": "code",
-          "expr": "min(kube_deployment_status_replicas_available{cluster=\"mzla-eks-${env}01\",namespace=\"accounts\",deployment=~\"accounts-celery.*\"}) or vector(0)",
+          "expr": "min(kube_deployment_status_replicas_available{cluster=\"mzla-eks-${env}01\",namespace=\"accounts\",deployment=~\"accounts-celery.*\"} and on (deployment) kube_deployment_spec_replicas{cluster=\"mzla-eks-${env}01\",namespace=\"accounts\",deployment=~\"accounts-celery.*\"} > 0) or vector(0)",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -5838,7 +5838,7 @@
         "type": "victoriametrics-logs-datasource",
         "uid": "PD775F2863313E6C7"
       },
-      "description": "Error-level lines from accounts-web, accounts-celery and accounts-flower.",
+      "description": "Error-level lines from accounts-web, the accounts-celery workers and accounts-flower.",
       "fieldConfig": {
         "defaults": {
           "color": {

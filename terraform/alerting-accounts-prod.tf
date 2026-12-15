@@ -23,22 +23,22 @@ locals {
     "subscription.tasks.paddle_product_event",
     "celery.tasks.report_queue_depths",
   ] : "thunderbird_accounts.${t}"])
-  accounts_prod_celery_wait_limit     = 30
-  accounts_prod_celery_min_reports    = 4
-  accounts_prod_celery_max_discards   = 2
-  accounts_prod_celery_backlog_limits = { celery = 20, low = 200 }
+  accounts_prod_celery_wait_limit          = 30
+  accounts_prod_celery_min_reports         = 4
+  accounts_prod_celery_max_discard_minutes = 2
+  accounts_prod_celery_backlog_limits      = { celery = 20, low = 200 }
 
   accounts_prod_celery_rules = {
     AccountsProdCeleryCriticalStalled = {
       severity   = "page"
       window     = 900
-      expr       = "_time:900s ${local.accounts_prod_celery_logs} (\"[celery-queue-depth]\" or \"Discarding revoked task\") | extract_regexp \"${local.accounts_prod_celery_prefix}(?:\\\\[celery-queue-depth\\\\] queue=(?P<report>critical) depth=[0-9]+|Discarding revoked task: thunderbird_accounts\\\\.celery\\\\.tasks\\\\.report_queue_depths\\\\[(?P<discarded>[0-9a-f-]+)\\\\])$\" | stats count() if (report:=critical) reports, count() if (_time:300s discarded:*) discarded | filter reports:<${local.accounts_prod_celery_min_reports} or discarded:>${local.accounts_prod_celery_max_discards} | stats count() stalled"
+      expr       = "_time:900s ${local.accounts_prod_celery_logs} | extract_regexp \"${local.accounts_prod_celery_prefix}(?:\\\\[celery-queue-depth\\\\] queue=(?P<report>critical) depth=[0-9]+|Discarding revoked task: thunderbird_accounts\\\\.celery\\\\.tasks\\\\.report_queue_depths\\\\[(?P<discarded>[0-9a-f-]+)\\\\])$\" | stats by (_time:1m) count() lines, count() if (report:=critical) reports, count() if (_time:300s discarded:*) discarded | stats sum(lines) lines, sum(reports) reports, count() if (discarded:>0) discard_minutes | filter lines:>0 (reports:<${local.accounts_prod_celery_min_reports} or discard_minutes:>${local.accounts_prod_celery_max_discard_minutes}) | stats count() stalled"
       limit      = 0
       for        = "0s"
       no_data    = "OK"
       exec_error = "KeepLast"
       summary    = "Accounts Celery on tb-prod: the critical queue is not running its per-minute depth report"
-      detail     = "In the last 15 minutes Accounts Celery on mzla-eks-tb-prod01 logged fewer than ${local.accounts_prod_celery_min_reports} [celery-queue-depth] reports (about 15 are expected), or more than ${local.accounts_prod_celery_max_discards} reports expired unrun in the last 5 minutes. The report is a beat task on the critical queue that expires after 60 s, so this means beat is down, nothing is taking critical tasks within a minute, or Redis is down. Paddle webhooks and mailbox activation run on that queue. Beat runs in the accounts-celery pods; critical is consumed by accounts-celery, or by accounts-celery-critical once that exists. Check the pods: ${local.accounts_prod_celery_pods}. Check the log lines: ${local.accounts_prod_celery_grep}. If none of the accounts pods logged anything, check log shipping to VictoriaLogs first. Logs: ${local.accounts_prod_celery_explore}"
+      detail     = "In the last 15 minutes Accounts Celery on mzla-eks-tb-prod01 logged fewer than ${local.accounts_prod_celery_min_reports} [celery-queue-depth] reports (about 15 are expected), or discarded expired reports in more than ${local.accounts_prod_celery_max_discard_minutes} of the last 5 minutes, while its workers kept logging. The report is a beat task on the critical queue that expires after 60 s, so this means beat is down, nothing is taking critical tasks within a minute, or Redis is down. Paddle webhooks and mailbox activation run on that queue. Beat runs in the accounts-celery pods; critical is consumed by the Deployment whose CELERY_WORKER_QUEUES includes it (accounts-celery-critical, or accounts-celery when that variable is unset). Check the pods: ${local.accounts_prod_celery_pods}. Check the log lines: ${local.accounts_prod_celery_grep}. Logs: ${local.accounts_prod_celery_explore}"
     }
     AccountsProdCeleryCriticalWait = {
       severity   = "page"
@@ -49,7 +49,7 @@ locals {
       no_data    = "KeepLast"
       exec_error = "KeepLast"
       summary    = "Accounts Celery on tb-prod: Paddle tasks have waited over ${local.accounts_prod_celery_wait_limit} s for 10 minutes"
-      detail     = "For 10 minutes, the median queue wait of Paddle webhook tasks and the per-minute depth report on mzla-eks-tb-prod01 has been over ${local.accounts_prod_celery_wait_limit} s in every 5-minute window{{ with $values.B }} ({{ printf \"%.1f\" .Value }} s at the last evaluation){{ end }}. Mailbox activation for new subscribers is delayed by about as much. Find what is holding the critical workers: ${local.accounts_prod_celery_pods}, then ${local.accounts_prod_celery_grep}. Scale the Deployment that consumes critical (accounts-celery, or accounts-celery-critical once that exists). If critical stops running tasks entirely, this alert stays firing and AccountsProdCeleryCriticalStalled fires as well. Logs: ${local.accounts_prod_celery_explore}"
+      detail     = "For 10 minutes, the median queue wait of Paddle webhook tasks and the per-minute depth report on mzla-eks-tb-prod01 has been over ${local.accounts_prod_celery_wait_limit} s in every 5-minute window{{ with $values.B }} ({{ printf \"%.1f\" .Value }} s at the last evaluation){{ end }}. Mailbox activation for new subscribers is delayed by about as much. Find what is holding the critical workers: ${local.accounts_prod_celery_pods}, then ${local.accounts_prod_celery_grep}. Scale the Deployment that consumes critical (accounts-celery-critical, or accounts-celery when its CELERY_WORKER_QUEUES is unset). The depth report expires after 60 s, so with little Paddle traffic a longer stall leaves too few samples for this rule; AccountsProdCeleryCriticalStalled covers that case. Logs: ${local.accounts_prod_celery_explore}"
     }
     AccountsProdCeleryBacklog = {
       severity   = "warning"
@@ -59,7 +59,7 @@ locals {
       for        = "0s"
       no_data    = "OK"
       exec_error = "Error"
-      summary    = "Accounts Celery on tb-prod has a queue backlog that has not drained for 10 minutes"
+      summary    = "Accounts Celery on tb-prod: the {{ $labels.queue }} queue has a backlog that has not drained for 10 minutes"
       detail     = "Every depth report in the last 10 minutes (at least 8) showed the Accounts Celery {{ $labels.queue }} queue on mzla-eks-tb-prod01 above its limit{{ with $values.B }}, with at least {{ printf \"%.0f\" .Value }} waiting tasks{{ end }}. Limits: ${join(", ", [for q, limit in local.accounts_prod_celery_backlog_limits : "${q} ${limit}"])}. The low queue is telemetry and the celery queue is background work; Paddle and activation run on critical and page separately. Check that the Deployment consuming that queue has enough workers: ${local.accounts_prod_celery_pods}. Warning only: low-urgency PagerDuty, posted to Slack. Logs: ${local.accounts_prod_celery_explore}"
     }
   }

@@ -60,14 +60,6 @@ resource "grafana_folder" "accounts" {
   prevent_destroy_if_not_empty = true
 }
 
-# Scoped to services still on the legacy (pre-Kubernetes) deployment stack, as distinct
-# from the folders above that belong to the new stack. Accounts is the first tenant here;
-# send/thundermail/appointment can land their own Celery/Flower dashboards in this same
-# folder later if they ever get equivalent monitoring on this exporter instance.
-resource "grafana_folder" "legacy_services" {
-  title = "Legacy Services"
-}
-
 # UI-built developer dashboards; Terraform manages only the folder, never its dashboards.
 # To stop managing it, replace this resource with a `removed` block (from = grafana_folder.developers) whose lifecycle sets destroy = false.
 # Never set prevent_destroy_if_not_empty to false: that force-deletes the contents.

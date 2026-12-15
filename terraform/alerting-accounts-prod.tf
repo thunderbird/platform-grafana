@@ -66,14 +66,14 @@ locals {
       severity   = "page"
       paused     = false
       window     = 1800
-      expr       = "_time:1800s cluster:=\"mzla-eks-tb-prod01\" namespace:=\"accounts\" | stats count() if (container:accounts-celery* \"purge_stale_test_allow_list_entries\" \"succeeded in\") beats, count() lines | math beats + max(1 - lines, 0) * 1000 as beats | fields beats"
-      limit      = 10
+      expr       = "_time:1800s cluster:=\"mzla-eks-tb-prod01\" namespace:=\"accounts\" | math floor(_time / 60000000000) as minute | stats count() if (container:accounts-celery* \"purge_stale_test_allow_list_entries\" \"succeeded in\") beats, count_uniq(minute) minutes | math beats + max(25 - minutes, 0) * 1000 as beats | fields beats"
+      limit      = 8
       lt         = true
-      for        = "10m"
+      for        = "15m"
       no_data    = "OK"
       exec_error = "KeepLast"
       summary    = "Accounts Celery on tb-prod: the default queue has stopped running its per-minute beat task"
-      detail     = "For 10 minutes, Accounts Celery on mzla-eks-tb-prod01 has finished fewer than 10 runs of purge_stale_test_allow_list_entries in each 30-minute window (30 expected), while the accounts namespace kept logging. Beat sends that task every minute on the default celery queue, which on tb-prod today also carries Paddle webhooks and mailbox activation. Either the queue has a long backlog, the workers are stuck, beat is down, or the accounts-redis broker is down. On 2026-11-20 a backlog of Stalwart telemetry tasks held it at 6 for two hours. Check the pods: ${local.accounts_prod_celery_pods}. Then `kubectl -n accounts logs -l app.kubernetes.io/name=accounts,app.kubernetes.io/component=celery --tail=500 --prefix | grep -e purge_stale_test_allow_list_entries`: Sending lines without succeeded lines mean a backlog or stuck workers; no Sending lines mean beat is down. If an AccountsProdRedis alert is firing, start there."
+      detail     = "For 15 minutes, Accounts Celery on mzla-eks-tb-prod01 has finished fewer than 8 runs of purge_stale_test_allow_list_entries in each 30-minute window (30 expected). It only fires when the accounts namespace logged in at least 25 of those 30 minutes, so a log-shipping gap does not page. Beat sends that task every minute on the default celery queue, which on tb-prod today also carries Paddle webhooks and mailbox activation. Either the queue has a long backlog, the workers are stuck, beat is down, the accounts-redis broker is down, or the Accounts database is failing the task. It fires about 40 minutes after tasks stop. On 2026-11-20 a backlog of Stalwart telemetry tasks held it under 8 for about an hour. Check the pods: ${local.accounts_prod_celery_pods}. Then `kubectl -n accounts logs -l 'app.kubernetes.io/name=accounts,app.kubernetes.io/component in (celery,celery-critical,celery-low)' --tail=500 --prefix | grep purge_stale_test_allow_list_entries`: Sending lines without succeeded lines mean a backlog, stuck workers or database errors; no Sending lines mean beat is down. If an AccountsProdRedis alert is firing, start there. If that task is renamed or removed from the beat schedule, update this rule."
     }
   }
 }

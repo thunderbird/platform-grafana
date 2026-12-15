@@ -1,5 +1,5 @@
 # Thundermail (Stalwart) mail-flow alerts on mzla-eks-tb-prod01 (platform-infrastructure#1995).
-# Warnings go to low-urgency PagerDuty -> Slack. Rules with severity page page on-call; each pairs
+# Warnings go to low-urgency PagerDuty -> Slack. The severity=page rules go to on-call; each pairs
 # with an earlier warning on the same signal. Shares local.victorialogs_ds_uid and
 # local.thundermail_prod_logs with alerting-thundermail-prod.tf.
 #
@@ -118,10 +118,10 @@ locals {
     ThundermailProdQueueStalled = {
       severity  = "page"
       expr      = local.thundermail_prod_queue_growth["2h"]
-      threshold = 500
+      threshold = 400
       for       = "15m"
-      summary   = "Stalwart's queue on tb-prod grew by more than 500 messages in 2 hours"
-      detail    = "Stalwart on tb-prod queued over 500 more messages than it finished in the last 2 hours, for 15 minutes. Normal traffic has not passed 365 since the 2026-11-20 cutover, and the quietest 2 hours queue about 700, so most mail is no longer being finished. It catches local delivery or the queue stalling while mail still arrives; it fires 1 to 2 hours after a full stall, sooner in busy hours. Look for a Thundermail Postgres or Redis alert, then the queue.rescheduled lines on the local queue. ThundermailProdQueueGrowing warns earlier on the 1-hour growth."
+      summary   = "Stalwart's queue on tb-prod grew by more than 400 messages in 2 hours"
+      detail    = "Stalwart on tb-prod queued over 400 more messages than it finished in the last 2 hours, for 15 minutes. Normal traffic peaked at 365 on 2026-11-21, the day after cutover, and has stayed under 170 since, so most mail is no longer being finished. It catches local delivery or the queue stalling while mail still arrives. In the quietest hours a full stall fires after about 1.5 hours and a stall of local delivery alone after about 2; busy hours are faster, and ThundermailProdDeliveryRetrySpike warns sooner on the local queue. Look for a Thundermail Postgres or Redis alert, then the queue.rescheduled lines on the local queue. ThundermailProdQueueGrowing warns earlier on the 1-hour growth."
     }
   }
 

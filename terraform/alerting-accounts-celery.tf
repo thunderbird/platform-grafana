@@ -16,7 +16,8 @@
 #     for every accounts container.
 #   - The provider pairs rules with their Grafana UIDs by list position. Add new rule names to the end
 #     of accounts_celery_rule_order, never in the middle.
-#   - A missing series reads as OK. If kube-state-metrics stops reporting, these rules go quiet.
+#   - A missing series reads as OK. AccountsProdCeleryMetricsMissing warns when the tb-prod Celery
+#     series disappear; AccountsProdDeploymentUnavailable pages when tb-prod kube-state-metrics is gone.
 
 locals {
   accounts_celery_envs = {
@@ -57,6 +58,15 @@ locals {
       summary     = "Accounts Celery on tb-prod: accounts-celery-low has no available replicas"
       detail      = "The accounts-celery-low Deployment in namespace accounts on mzla-eks-tb-prod01 has had no available replicas for most of the last 10 minutes. Telemetry tasks on the low queue are not being processed; Paddle webhooks and mailbox activation run on accounts-celery-critical. ${local.accounts_celery_triage}"
     }
+    AccountsProdCeleryMetricsMissing = {
+      cluster     = "mzla-eks-tb-prod01"
+      deployments = "accounts-celery|accounts-celery-critical"
+      absent      = true
+      severity    = "warning"
+      for         = "5m"
+      summary     = "Accounts Celery on tb-prod has no kube-state-metrics data"
+      detail      = "kube-state-metrics has reported no accounts-celery or accounts-celery-critical Deployment in namespace accounts on mzla-eks-tb-prod01 for 15 minutes, so AccountsProdCeleryUnavailable cannot fire. If the Deployments were renamed or removed, update deployments in alerting-accounts-celery.tf. If kube-state-metrics itself is gone, AccountsProdDeploymentUnavailable is paging. AccountsProdCeleryDefaultQueueStalled still pages if tasks stop running."
+    }
   }
 
   accounts_celery_rule_order = [
@@ -67,6 +77,7 @@ locals {
     "AccountsStageCeleryUnavailable",
     "AccountsStageFlowerUnavailable",
     "AccountsProdCeleryLowUnavailable",
+    "AccountsProdCeleryMetricsMissing",
   ]
   accounts_celery_rules_all = merge(local.accounts_celery_rules, local.accounts_celery_rules_added)
   accounts_celery_rule_list = [
@@ -116,7 +127,7 @@ resource "grafana_rule_group" "accounts_celery_flower" {
         model = jsonencode({
           refId         = "A"
           datasource    = { type = "prometheus", uid = var.prometheus_datasource_uid }
-          expr          = "count by (deployment) (kube_deployment_spec_replicas{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"} > 0 and on (namespace, deployment) quantile_over_time(0.5, kube_deployment_status_replicas_available{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"}[10m]) == 0)"
+          expr          = lookup(rule.value, "absent", false) ? "absent_over_time(kube_deployment_spec_replicas{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"}[10m])" : "count by (deployment) (kube_deployment_spec_replicas{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"} > 0 and on (namespace, deployment) quantile_over_time(0.5, kube_deployment_status_replicas_available{cluster=\"${rule.value.cluster}\",namespace=\"accounts\",deployment=~\"${rule.value.deployments}\"}[10m]) == 0)"
           instant       = true
           intervalMs    = 1000
           maxDataPoints = 43200

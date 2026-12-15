@@ -21,8 +21,9 @@
 #   - The connections rule catches Redis that is up but unreachable (security group, TLS, auth).
 #     An idle node holds about 4 internal connections. Over the 7 days to 2026-12-11 the busiest
 #     node never had fewer than 15 (Thundermail) or 64 (Accounts).
-#   - Redis evicts only at its memory limit. One eviction is visible for at most 9 minutes of
-#     evaluations, under the 10m pending period, so only continued evictions page.
+#   - Redis evicts only at its memory limit. The evictions rule is a warning, since the memory rule
+#     already pages when memory is nearly full. One eviction is visible for at most 9 minutes of
+#     evaluations, under the 10m pending period, so only continued evictions warn.
 #   - Both groups use volatile-lru, which only evicts keys with a TTL. Writes of keys without one
 #     (the Celery broker's) fail with OOM instead, with no eviction counted, hence the memory rules.
 #   - exec_err_state is KeepLast, as on the Accounts ALB rules, so a transient CloudWatch or STS error
@@ -85,7 +86,7 @@ locals {
         detail    = "Every node in ElastiCache replication group ${r.group} has had fewer than 8 connections, which is only ElastiCache's own, for about 10 minutes. Redis is up but no ${r.service} pod is connected. ${r.impact} First check that the ${r.service} pods are running. If they are, check their logs for Redis errors, then the security groups, TLS and auth settings between the pods and the cache. ${local.tb_prod_redis_triage[prefix]}"
       }
       "${prefix}RedisEvictions" = {
-        severity  = "page"
+        severity  = "warning"
         metric    = "Evictions"
         stat      = "Sum"
         agg       = "SUM"
@@ -95,7 +96,7 @@ locals {
         for       = "10m"
         no_data   = "OK"
         summary   = "ElastiCache ${r.group} on tb-prod keeps evicting keys"
-        detail    = "ElastiCache replication group ${r.group} has evicted keys in every 10-minute window for 10 minutes, so it is at its memory limit. ${r.evicted} ${local.tb_prod_redis_triage[prefix]} Check DatabaseMemoryUsagePercentage and which keys are growing, then scale the node type."
+        detail    = "ElastiCache replication group ${r.group} has evicted keys in every 10-minute window for 10 minutes, so it is at its memory limit. ${r.evicted} RedisMemoryFull pages if memory stays above 95%. ${local.tb_prod_redis_triage[prefix]} Check DatabaseMemoryUsagePercentage and which keys are growing, then scale the node type."
       }
       "${prefix}RedisMemoryFull" = {
         severity  = "page"

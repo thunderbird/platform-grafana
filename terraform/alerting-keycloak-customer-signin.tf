@@ -9,7 +9,7 @@ locals {
   keycloak_customer_signin_rules = {
     KeycloakCustomerSignInFailing = {
       severity = "page"
-      expr     = "count by (job) (((max_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) == 0) and on (job, instance) (count_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) >= 2)) unless on (job, instance) (max_over_time(probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"}[2m]) >= 400 <= 401))"
+      expr     = "count by (job) (((max_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) == 0) and on (job, instance) (count_over_time(probe_success{${local.keycloak_customer_signin_jobs}}[2m]) >= 2)) unless on (job, instance) ((count_eq_over_time(probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"}[2m], 400) + count_eq_over_time(probe_http_status_code{job=\"${local.keycloak_customer_signin_token_job}\"}[2m], 401)) > 0))"
       for      = "0s"
       summary  = "auth.tb.pro is failing its outside sign-in check"
       detail   = "An outside probe of auth.tb.pro has failed twice in a row: job keycloak-customer-oidc-discovery means the tbpro realm's OIDC discovery document is missing or wrong, and job keycloak-customer-canary-token means the token endpoint is not issuing tokens. The alert labels name the failing job. Sign-in to accounts.tb.pro and Thundermail is probably failing. If other outside probes from shared01 (cloudflare-access-gate, public-dns) fail at the same time, suspect shared01's outbound network instead. ${local.keycloak_customer_signin_triage}"

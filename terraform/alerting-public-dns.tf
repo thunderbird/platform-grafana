@@ -22,7 +22,8 @@
 # All rules are severity=warning: low-urgency PagerDuty -> Slack (#mzla-pages), no page, through
 # the generic severity=warning route in alerting.tf, like the other Thundermail rules. Labels
 # follow alerting-cloudflare-access.tf: cluster is where the probe runs, service is what it checks.
-# They ship paused until the probe has read 1 everywhere for a few days.
+# They shipped paused and were unpaused on 2026-12-15, after 5.5 days of probe data in which none
+# of them would have fired.
 #
 # That route groups by alertname only, and the PagerDuty title uses .CommonAnnotations.summary,
 # which is empty when alerts in a group differ. So each summary is fixed text; the resolver and
@@ -86,7 +87,7 @@ resource "grafana_rule_group" "public_dns" {
       name           = rule.key
       condition      = "C"
       for            = rule.value.for
-      is_paused      = true
+      is_paused      = false
       no_data_state  = "OK"
       exec_err_state = "Error"
       labels = {

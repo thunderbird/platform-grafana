@@ -47,7 +47,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     annotations = {
       summary     = "{{ if $labels.deployment }}An Accounts Deployment on tb-prod has 0 available replicas{{ else }}Accounts availability on tb-prod is unknown: no kube-state-metrics data{{ end }}"
       description = "{{ if $labels.deployment }}Deployment {{ $labels.deployment }} in namespace accounts on mzla-eks-tb-prod01 wants at least one replica but has had none available for 5 minutes. accounts.tb.pro is down. ${local.accounts_web_triage} A deliberate scale to zero does not match.{{ else }}The query returned nothing or failed, so Accounts availability is unknown. Check kube-state-metrics and vmagent in namespace monitoring on tb-prod.{{ end }}"
-      runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
+      runbook_url = "${local.tb_prod_runbook}#accountsproddeploymentunavailable"
     }
 
     # One series per Deployment: available replicas, plus 1 when it is scaled to zero on purpose.
@@ -120,7 +120,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     annotations = {
       summary     = "The Accounts ALB on tb-prod has no healthy targets"
       description = "The accounts.tb.pro load balancer has had no healthy target for 5 minutes. With no registered targets every request gets a 503. ${local.accounts_web_triage} If the pods are Ready but failing the ALB health check, the ALB fails open and still sends them traffic, so check the target group health check path and port in the tb-prod account (689951664252). No data here means the ALB or target group was replaced; update the names in alerting-accounts-web-prod.tf."
-      runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
+      runbook_url = "${local.tb_prod_runbook}#accountsprodalbnohealthytargets"
     }
 
     data {
@@ -201,7 +201,7 @@ resource "grafana_rule_group" "accounts_web_prod" {
     annotations = {
       summary     = "Accounts on tb-prod is answering more than 5% of requests with a 5xx"
       description = "accounts-web behind the accounts.tb.pro load balancer returned a 5xx for more than 5% of requests over 10 minutes ({{ $values.C.Value }} of {{ $values.D.Value }} now), and has kept doing so for 5 minutes. ${local.accounts_web_triage} Also check the database and Redis, and whether a deploy just rolled out."
-      runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
+      runbook_url = "${local.tb_prod_runbook}#accountsprodalbhigh5xxrate"
     }
 
     data {

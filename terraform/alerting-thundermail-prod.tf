@@ -116,7 +116,7 @@ resource "grafana_rule_group" "thundermail_prod_logs" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1814"
+        runbook_url = rule.value.severity == "page" ? "${local.tb_prod_runbook}#${lower(rule.key)}" : "https://github.com/thunderbird/platform-infrastructure/issues/1814"
       }
 
       data {
@@ -200,7 +200,7 @@ resource "grafana_rule_group" "thundermail_prod" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1814"
+        runbook_url = rule.value.severity == "page" ? "${local.tb_prod_runbook}#${lower(rule.key)}" : "https://github.com/thunderbird/platform-infrastructure/issues/1814"
       }
 
       data {

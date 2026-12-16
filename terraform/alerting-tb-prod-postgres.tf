@@ -119,7 +119,7 @@ resource "grafana_rule_group" "tb_prod_postgres" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1988"
+        runbook_url = rule.value.severity == "page" ? "${local.tb_prod_runbook}#${lower(rule.key)}" : "https://github.com/thunderbird/platform-infrastructure/issues/1988"
       }
 
       data {

@@ -77,7 +77,7 @@ resource "grafana_rule_group" "keycloak_customer_prod" {
       annotations = {
         summary     = rule.value.summary
         description = rule.value.detail
-        runbook_url = "https://github.com/thunderbird/platform-infrastructure/issues/1936"
+        runbook_url = "${local.tb_prod_runbook}#${lower(rule.key)}"
       }
 
       data {

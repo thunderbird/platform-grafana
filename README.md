@@ -26,14 +26,44 @@ platform-grafana/
 
 ## Running Locally
 
-Requires AWS profile `mzla-shared` (shared-services account `826971876779`).
+Requires Docker and the AWS profile `mzla-shared` (shared-services account `826971876779`). The
+devcontainer in `.devcontainer/` has the pinned Terraform, tflint, checkov and AWS CLI, mounts your
+`~/.aws` and sets `AWS_PROFILE=mzla-shared`. See [.devcontainer/README.md](.devcontainer/README.md).
+
+Open it with the devcontainer CLI (`npm install -g @devcontainers/cli`), or in VS Code with the
+[Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+extension and **Dev Containers: Reopen in Container**. With the CLI, on the host:
 
 ```bash
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash
+```
+
+Inside the container:
+
+```bash
+aws sso login --use-device-code
 cd terraform
 terraform init -backend-config=backend-config.hcl
-terraform plan
-terraform apply
+terraform plan -out=local.tfplan
+terraform apply local.tfplan
 ```
+
+`--use-device-code` prints a URL and code to open in a browser on the host, because the container
+can't receive the browser callback. Logging in on the host also works, since the token cache is
+shared.
+
+A local apply goes around Atlantis, so:
+
+- Apply only what an approved PR contains, from its branch rebased on `main`, and merge it right
+  after. The plan then also includes anything merged but never applied, so read all of it.
+- Any open PR whose branch lacks your change plans a revert of it until it is rebased, and your
+  apply makes existing Atlantis plans stale. Re-run `atlantis plan` on those PRs.
+- A local apply skips the Atlantis project lock but still takes the DynamoDB state lock, so it
+  can't overlap an Atlantis plan or apply. If state changed after your plan, Terraform rejects
+  `local.tfplan` as stale; plan again.
+- `local.tfplan` holds secret values in plain text and sits in the mounted workspace, so it is on
+  the host disk too. It is gitignored; delete it after applying.
 
 ## Dashboards
 

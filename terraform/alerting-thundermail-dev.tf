@@ -19,7 +19,7 @@ locals {
       threshold = 0
       for       = "10m"
       no_data   = "OK"
-      paused    = true
+      paused    = false
       summary   = "Stalwart mgmt client {{ $labels.namespace }}/{{ $labels.pod }} on tb-dev has no pod security group or is not Ready"
       detail    = "Either pod {{ $labels.namespace }}/{{ $labels.pod }} has been Ready for 10 minutes without a vpc.amazonaws.com/pod-eni request, so its SecurityGroupPolicy did not apply, or no Ready Tailscale stalwart-mgmt proxy pod exists (the alert then has no namespace or pod label). These pods need their pod security group to reach Stalwart's management port: without it vmagent stops scraping Stalwart, or tailnet admin access to stalwart-mgmt stops. Check the pod's labels against the SecurityGroupPolicy in its namespace (vmagent in monitoring, tailscale-stalwart-mgmt in tailscale) and that the vpc-resource webhook is healthy, then delete the pod so it is recreated with the policy."
     }
